@@ -284,6 +284,12 @@ input:focus{border-color:var(--accent)}
 
     <button class="btn" id="btnSaveCfg">保存</button>
 
+    <label style="margin-top:24px">悬浮球（随手记 + 截屏，APK 专属）</label>
+    <button class="btn ghost" id="btnFloatOn">开启悬浮球</button>
+    <div class="hint">
+      需要允许「显示在其他应用上层」；<b>截屏</b>还要到系统设置里开启无障碍服务（用一次开一次，之后不用管）。
+    </div>
+
     <details style="margin-top:16px">
       <summary style="font-size:13px;color:var(--muted);cursor:pointer;padding:6px 0">
         高级设置（已经填好，一般不用动）
@@ -1187,6 +1193,77 @@ input:focus{border-color:var(--accent)}
       if (!n) setStatus('暂时没有新回复', '');
     }, function (e) { setStatus('拉取失败：' + ((e && e.message) || e), 'warn'); });
   });
+
+
+  // ---------- 悬浮球（APK 专属）----------
+  var FW = null;
+  try {
+    FW = (window.Capacitor && window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.FloatingWindow) || null;
+  } catch (e) { FW = null; }
+
+  function handleFloatPayload(d) {
+    if (!d) return;
+    var text = d.text || '';
+    var reason = d.reason || '';
+    if (!text && !d.image) return;
+    pushNote('📤 浮窗发来一条，正在上传…', 'tool');
+    sendToPC({
+      text: text, reason: reason, imageBase64: d.image || null, source: 'float'
+    }).then(function (id) {
+      pushNote('📤 已送达电脑 · ' + id, 'tool');
+      setStatus('浮窗内容已发给电脑', 'ok');
+    }, function (e) {
+      pushNote('📤 发送失败：' + ((e && e.message) || e), 'tool');
+    });
+  }
+
+  function setupFloating() {
+    if (!FW) return;
+    try { FW.addListener('send', function (d) { handleFloatPayload(d); }); } catch (e) {}
+    // 浮窗在 App 后台发的，回到前台时补发
+    function consume() {
+      try {
+        Promise.resolve(FW.consumePending && FW.consumePending()).then(function (r) {
+          if (r && r.has) handleFloatPayload(r);
+        }, function () {});
+      } catch (e) {}
+    }
+    consume();
+    document.addEventListener('resume', consume);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) consume();
+    });
+  }
+
+  function toggleFloat() {
+    if (!FW) { setStatus('网页版没有浮窗，装 APK 才有', 'warn'); return; }
+    Promise.resolve(FW.canOverlay()).then(function (r) {
+      if (!r || !r.allowed) {
+        try { FW.requestOverlay(); } catch (e) {}
+        setStatus('在系统设置里允许「显示在其他应用上层」后，回来再点一次', 'warn');
+        return;
+      }
+      return Promise.resolve(FW.show()).then(function () {
+        setStatus('悬浮球已开启', 'ok');
+        return Promise.resolve(FW.canCapture()).then(function (c) {
+          if (c && !c.ready) {
+            if (confirm('截屏还需要开启「想法速记截屏」无障碍服务，现在去设置？')) {
+              try { FW.openAccessibility(); } catch (e) {}
+            }
+          }
+        });
+      });
+    }).catch(function (e) {
+      setStatus('开启失败：' + ((e && e.message) || e), 'err');
+    });
+  }
+
+  if ($('#btnFloatOn')) $('#btnFloatOn').addEventListener('click', function () {
+    $('#sheetSettings').hidden = true;
+    toggleFloat();
+  });
+  setupFloating();
 
   // ---------- 速记工具（让 AI 能读、能搜、能写本机速记）----------
   // DeepSeek 走 OpenAI 兼容的 function calling；每轮最多来回 4 次，防止死循环
