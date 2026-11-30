@@ -1253,7 +1253,7 @@ input:focus{border-color:var(--accent)}
     });
   }
 
-  // 在对话里插一条「工具动作」小条（不存进聊天记录，重开就没了，避免占用上下文）
+  // 在对话里插一条「工具动作」小条；存进聊天记录给人看，喂模型时会过滤掉
   function addToolChip(name, argsText, out) {
     var a = {};
     try { a = JSON.parse(argsText || '{}'); } catch (e) {}
