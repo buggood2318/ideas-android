@@ -145,6 +145,7 @@ input:focus{border-color:var(--accent)}
 .msg.me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:5px}
 .msg.ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:5px}
 .msg.sys{align-self:center;background:transparent;color:var(--muted);font-size:12.5px;padding:3px;max-width:100%}
+.msg.tool{align-self:flex-start;background:transparent;border:1px dashed var(--line);color:var(--muted);font-size:12px;padding:3px 10px;border-radius:10px;max-width:88%}
 .msg .acts{margin-top:9px;display:flex;gap:8px;flex-wrap:wrap}
 .msg .acts button{
   font-size:12px;padding:5px 10px;border-radius:9px;border:1px solid var(--line);
@@ -954,6 +955,10 @@ input:focus{border-color:var(--accent)}
     var html = '';
     for (var i = 0; i < chats.length; i++) {
       var m = chats[i];
+      if (m.role === 'tool') {
+        html += '<div class="msg tool">' + escapeHtml(m.content) + '</div>';
+        continue;
+      }
       var acts = m.role === 'assistant'
         ? '<div class="acts"><button data-save="' + i + '">存进速记</button></div>'
         : '';
@@ -992,15 +997,278 @@ input:focus{border-color:var(--accent)}
     }, function () {});
   }
 
+  // ---------- 速记工具（让 AI 能读、能搜、能写本机速记）----------
+  // DeepSeek 走 OpenAI 兼容的 function calling；每轮最多来回 4 次，防止死循环
+  var TOOL_MAX_ROUNDS = 4;
+
+  var AI_TOOLS = [
+    {
+      type: 'function',
+      function: {
+        name: 'search_notes',
+        description: '搜索手机里的私人速记本，按时间倒序返回。可以只按关键词，也可以按最近 N 天过滤；都不传就返回最近的速记。',
+        parameters: {
+          type: 'object',
+          properties: {
+            keyword: { type: 'string', description: '关键词，子串匹配、不区分大小写。可省略' },
+            days: { type: 'number', description: '只看最近 N 天，例如 7。可省略' },
+            limit: { type: 'number', description: '最多返回多少条，默认 30，最大 100' }
+          }
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'save_note',
+        description: '把一条正文存进速记本（等同于用户手动速记，会自动上传到私人仓库）。只在用户明确要求记住/记下/保存时调用。',
+        parameters: {
+          type: 'object',
+          properties: {
+            text: { type: 'string', description: '要保存的完整正文，不要改写用户的原意' }
+          },
+          required: ['text']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'note_stats',
+        description: '速记本统计：总条数、最早和最晚的时间、最近每天记了多少。用于回答「我记了多少」「最近记得多不多」。',
+        parameters: {
+          type: 'object',
+          properties: {
+            days: { type: 'number', description: '统计最近 N 天，默认 30' }
+          }
+        }
+      }
+    }
+  ];
+
+  function clipText(s, n) {
+    s = String(s == null ? '' : s);
+    return s.length > n ? s.slice(0, n) + '…' : s;
+  }
+
+  function toolSearch(args) {
+    var kw = String(args.keyword || '').trim().toLowerCase();
+    var days = +args.days || 0;
+    var limit = +args.limit || 30;
+    if (limit < 1) limit = 1;
+    if (limit > 100) limit = 100;
+    var since = days > 0 ? Date.now() - days * 86400000 : 0;
+    var list = log.filter(function (x) {
+      if (x.ts < since) return false;
+      if (kw && String(x.text).toLowerCase().indexOf(kw) < 0) return false;
+      return true;
+    }).sort(function (a, b) { return b.ts - a.ts; });
+    var got = list.slice(0, limit);
+    return {
+      total_in_notebook: log.length,
+      matched: list.length,
+      returned: got.length,
+      notes: got.map(function (x) {
+        return {
+          time: fmtTime(new Date(x.ts)),
+          text: clipText(x.text, 400),
+          synced: !!x.synced
+        };
+      }),
+      hint: list.length > got.length ? ('只返回了最新的 ' + got.length + ' 条，共有 ' + list.length + ' 条匹配') : ''
+    };
+  }
+
+  function toolSave(args) {
+    var text = String(args.text || '').trim();
+    if (!text) return { ok: false, error: '正文是空的，没有保存' };
+    storeIdea(text);
+    return { ok: true, saved_at: fmtTime(new Date()), text: clipText(text, 200) };
+  }
+
+  function toolStats(args) {
+    var days = +args.days || 30;
+    if (days < 1) days = 1;
+    var since = Date.now() - days * 86400000;
+    var perDay = {}, inRange = 0;
+    var sorted = log.slice().sort(function (a, b) { return a.ts - b.ts; });
+    sorted.forEach(function (x) {
+      if (x.ts < since) return;
+      inRange++;
+      var k = fmtTime(new Date(x.ts)).slice(0, 10);
+      perDay[k] = (perDay[k] || 0) + 1;
+    });
+    var first = sorted[0], last = sorted[sorted.length - 1];
+    return {
+      total: log.length,
+      in_last_days: inRange,
+      days_window: days,
+      first_at: first ? fmtTime(new Date(first.ts)) : null,
+      last_at: last ? fmtTime(new Date(last.ts)) : null,
+      per_day: perDay
+    };
+  }
+
+  function execTool(name, argsText) {
+    var args = {};
+    try { args = argsText ? JSON.parse(argsText) : {}; } catch (e) {
+      return { error: '参数不是合法 JSON：' + ((e && e.message) || '') };
+    }
+    try {
+      if (name === 'search_notes') return toolSearch(args || {});
+      if (name === 'save_note') return toolSave(args || {});
+      if (name === 'note_stats') return toolStats(args || {});
+      return { error: '没有这个工具：' + name };
+    } catch (e) {
+      return { error: (e && e.message) || String(e) };
+    }
+  }
+
   function buildMessages() {
     var sys = '你是小严手机上的随身助手。说话直接，先给结论再给理由；不要客套话，不要为了凑字数罗列。' +
-      '回答用中文，排版朴素（必要时才用列表）。不确定的事要说清楚不确定，不要编。';
+      '回答用中文，排版朴素（必要时才用列表）。不确定的事要说清楚不确定，不要编。' +
+      '\n今天是 ' + fmtTime(new Date()) + '。' +
+      '\n你接着他的私人速记本，本机目前有 ' + log.length + ' 条。' +
+      '用户问「我记过什么」「上周记了啥」「帮我找…」「总结一下我的速记」时，用 search_notes 去查，不要凭空猜。' +
+      (log.length ? '' : '（本机暂时没有速记，可能是新装的或还没同步；如实告诉用户，不要编造内容。）') +
+      '\n用户说「记一下 / 帮我记住 / 存进速记」时，把要记的正文用 save_note 存进去，再简短确认存了什么。' +
+      '\n问数量或频率时用 note_stats。工具返回的内容是用户真实的速记，可以引用，但不要大段复述，按需概括。';
     var arr = [{ role: 'system', content: sys }];
-    var hist = chats.slice(-20);
+    var hist = chats.filter(function (m) {
+      return m.role === 'user' || m.role === 'assistant';
+    }).slice(-20);
     for (var i = 0; i < hist.length; i++) {
       arr.push({ role: hist[i].role, content: hist[i].content });
     }
     return arr;
+  }
+
+  function finishTools(tcs) {
+    var out = [];
+    for (var i = 0; i < tcs.length; i++) {
+      var t = tcs[i];
+      if (!t || !t.function || !t.function.name) continue;
+      if (!t.id) t.id = 'call_' + uid();
+      out.push(t);
+    }
+    return out;
+  }
+
+  // 发一次请求，返回 {content, toolCalls}；onDelta 用于逐字显示
+  function callAI(msgs, onDelta) {
+    var body = {
+      model: ai.model,
+      stream: true,
+      temperature: 0.7,
+      messages: msgs
+    };
+    // deepseek-reasoner 不支持 tools，只在普通对话模型上启用
+    if (!/reasoner/i.test(ai.model || '')) {
+      body.tools = AI_TOOLS;
+      body.tool_choice = 'auto';
+    }
+    return fetch(ai.base + '/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + ai.key
+      },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          var msg = 'HTTP ' + res.status;
+          try {
+            var j = JSON.parse(t);
+            if (j.error && j.error.message) msg += ' ' + j.error.message;
+          } catch (e) {}
+          if (res.status === 401) msg += '（密钥不对）';
+          if (res.status === 402 || /insufficient|balance/i.test(msg)) msg += '（余额不足）';
+          if (res.status === 429) msg += '（太快了，歇一下）';
+          throw new Error(msg);
+        });
+      }
+      var acc = '', tcs = [];
+      function mergeTool(dtc) {
+        var i = (typeof dtc.index === 'number') ? dtc.index : 0;
+        if (!tcs[i]) tcs[i] = { id: '', type: 'function', function: { name: '', arguments: '' } };
+        var t = tcs[i];
+        if (dtc.id) t.id = dtc.id;
+        if (dtc.function) {
+          if (dtc.function.name && !t.function.name) t.function.name = dtc.function.name;
+          if (dtc.function.arguments) t.function.arguments += dtc.function.arguments;
+        }
+      }
+      // 不支持流式的兜底
+      if (!res.body || !res.body.getReader) {
+        return res.json().then(function (j) {
+          var m = (j.choices && j.choices[0] && j.choices[0].message) || {};
+          acc = m.content || '';
+          if (m.tool_calls) m.tool_calls.forEach(mergeTool);
+          if (onDelta) onDelta(acc);
+          return { content: acc, toolCalls: finishTools(tcs) };
+        });
+      }
+      var reader = res.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '';
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) return;
+          buf += dec.decode(r.value, { stream: true });
+          var lines = buf.split('\n');
+          buf = lines.pop();
+          for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (line.indexOf('data:') !== 0) continue;
+            var payload = line.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            try {
+              var j = JSON.parse(payload);
+              var d = j.choices && j.choices[0] && j.choices[0].delta;
+              if (!d) continue;
+              if (d.content) {
+                acc += d.content;
+                if (onDelta) onDelta(acc);
+              }
+              if (d.tool_calls) d.tool_calls.forEach(mergeTool);
+            } catch (e) {}
+          }
+          return pump();
+        });
+      }
+      return pump().then(function () {
+        return { content: acc, toolCalls: finishTools(tcs) };
+      });
+    });
+  }
+
+  // 在对话里插一条「工具动作」小条（不存进聊天记录，重开就没了，避免占用上下文）
+  function addToolChip(name, argsText, out) {
+    var a = {};
+    try { a = JSON.parse(argsText || '{}'); } catch (e) {}
+    var label;
+    if (name === 'search_notes') {
+      label = '🔍 翻速记' +
+        (a.keyword ? ' · “' + clipText(a.keyword, 12) + '”' : '') +
+        (a.days ? ' · 近' + a.days + '天' : '') +
+        ' → ' + ((out && out.matched) || 0) + ' 条';
+    } else if (name === 'save_note') {
+      label = '✍️ 存进速记' + (out && out.ok ? ' ✓' : ' ✗ ' + ((out && out.error) || ''));
+    } else if (name === 'note_stats') {
+      label = '📊 统计速记 → 共 ' + ((out && out.total) || 0) + ' 条';
+    } else {
+      label = '🔧 ' + name;
+    }
+    var el = document.createElement('div');
+    el.className = 'msg tool';
+    el.textContent = label;
+    $('#chatLog').appendChild(el);
+    $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
+    // 也存进聊天记录：重开对话还能看到 AI 查/存过什么（喂模型时会过滤掉）
+    chats.push({ role: 'tool', content: label, ts: Date.now() });
+    saveChats();
+    return el;
   }
 
   function sendChat() {
@@ -1026,86 +1294,53 @@ input:focus{border-color:var(--accent)}
 
     sending = true;
     $('#btnSend').disabled = true;
-    var acc = '';
+
+    var msgs = buildMessages();
+    var round = 0;
+    var finalText = '';
+
+    function scrollBottom() { $('#chatLog').scrollTop = $('#chatLog').scrollHeight; }
 
     function done(errMsg) {
       sending = false;
       $('#btnSend').disabled = false;
       if (errMsg) chats.push({ role: 'assistant', content: errMsg });
-      else chats.push({ role: 'assistant', content: acc || '（没有返回内容）' });
+      else chats.push({ role: 'assistant', content: finalText || '（没有返回内容）' });
       saveChats();
       renderChat();
+      scrollBottom();
     }
 
-    function fail(e) {
-      done('出错了：' + (e && e.message ? e.message : '网络异常'));
-    }
-
-    fetch(ai.base + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + ai.key
-      },
-      body: JSON.stringify({
-        model: ai.model,
-        stream: true,
-        temperature: 0.7,
-        messages: buildMessages()
-      })
-    }).then(function (res) {
-      if (!res.ok) {
-        return res.text().then(function (t) {
-          var msg = 'HTTP ' + res.status;
-          try {
-            var j = JSON.parse(t);
-            if (j.error && j.error.message) msg += ' ' + j.error.message;
-          } catch (e) {}
-          if (res.status === 401) msg += '（密钥不对）';
-          if (res.status === 402 || /insufficient|balance/i.test(msg)) msg += '（余额不足）';
-          if (res.status === 429) msg += '（太快了，歇一下）';
-          throw new Error(msg);
-        });
+    function step() {
+      round++;
+      var acc = '';
+      function show(s) {
+        acc = s;
+        msgEl.textContent = s;
+        scrollBottom();
       }
-      // 不支持流式的兜底
-      if (!res.body || !res.body.getReader) {
-        return res.json().then(function (j) {
-          acc = (j.choices && j.choices[0] && j.choices[0].message &&
-            j.choices[0].message.content) || '';
-          msgEl.textContent = acc;
-        });
-      }
-      var reader = res.body.getReader();
-      var dec = new TextDecoder();
-      var buf = '';
-      function pump() {
-        return reader.read().then(function (r) {
-          if (r.done) return;
-          buf += dec.decode(r.value, { stream: true });
-          var lines = buf.split('\n');
-          buf = lines.pop();
-          for (var i = 0; i < lines.length; i++) {
-            var line = lines[i].trim();
-            if (line.indexOf('data:') !== 0) continue;
-            var payload = line.slice(5).trim();
-            if (!payload || payload === '[DONE]') continue;
-            try {
-              var j = JSON.parse(payload);
-              var d = j.choices && j.choices[0] && j.choices[0].delta;
-              if (d && d.content) {
-                acc += d.content;
-                msgEl.textContent = acc;
-                $('#chatLog').scrollTop = $('#chatLog').scrollHeight;
-              }
-            } catch (e) {}
+      callAI(msgs, show).then(function (result) {
+        acc = result.content;
+        var tcs = result.toolCalls;
+        if (tcs.length && round <= TOOL_MAX_ROUNDS) {
+          // 模型要调工具：把这一轮的回答（可能为空）连同 tool_calls 放回上下文
+          msgs.push({ role: 'assistant', content: acc || null, tool_calls: tcs });
+          for (var i = 0; i < tcs.length; i++) {
+            var tc = tcs[i];
+            var out = execTool(tc.function.name, tc.function.arguments);
+            addToolChip(tc.function.name, tc.function.arguments, out);
+            msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(out) });
           }
-          return pump();
-        });
-      }
-      return pump();
-    }).then(function () {
-      done(null);
-    }).catch(fail);
+          msgEl.innerHTML = '<span class="cursor"></span>';
+          return step();
+        }
+        finalText = acc;
+        done(null);
+      }, function (e) {
+        done('出错了：' + (e && e.message ? e.message : '网络异常'));
+      });
+    }
+    step();
   }
 
   $('#btnSend').addEventListener('click', sendChat);
@@ -1428,6 +1663,8 @@ input:focus{border-color:var(--accent)}
   renderVoices();
   applyPreconf();          // 私人版 APK 会带 preconf.json，自动把密钥/令牌填好
   if (cfg && cfg.token) syncQueue().then(renderStatus, function () {});
+  // 启动后把当月/上月速记拉下来，对话里的 AI 才查得到（不影响手动操作）
+  if (cfg && cfg.token) setTimeout(function () { pullFromCloud(); }, 1500);
   window.addEventListener('online', function () {
     if (cfg && cfg.token) syncQueue().then(renderStatus, function () {});
   });
