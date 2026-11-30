@@ -293,11 +293,17 @@ public class FloatingService extends Service {
         }
         bShot.setText("截屏中…");
         bShot.setEnabled(false);
-        new Thread(new Runnable() {
-            @Override public void run() {
+        // 关键：先把悬浮球和面板藏起来，否则它们会被截进画面（用户反馈：遮挡一大块）
+        setFloatVisible(false);
+        // 等系统重绘一帧再抓图
+        ui.postDelayed(new Runnable() {
+          @Override public void run() {
+            new Thread(new Runnable() {
+              @Override public void run() {
                 final String b64 = ShotAccessibilityService.captureJpegBase64(1080, 78);
                 ui.post(new Runnable() {
                     @Override public void run() {
+                        setFloatVisible(true);
                         if (bShot != null) { bShot.setText("📷 截屏"); bShot.setEnabled(true); }
                         if (b64 == null) {
                             Toast.makeText(FloatingService.this, "截屏失败，再试一次", Toast.LENGTH_SHORT).show();
@@ -315,8 +321,21 @@ public class FloatingService extends Service {
                         Toast.makeText(FloatingService.this, "已截屏 ✓", Toast.LENGTH_SHORT).show();
                     }
                 });
+              }
+            }).start();
+          }
+        }, 220);
+    }
+
+    /** 截屏时把悬浮窗整体藏起来，避免截到自己 */
+    private void setFloatVisible(final boolean visible) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                int v = visible ? View.VISIBLE : View.GONE;
+                try { if (bubble != null) bubble.setVisibility(v); } catch (Exception ignored) { }
+                try { if (panel != null) panel.setVisibility(v); } catch (Exception ignored) { }
             }
-        }).start();
+        });
     }
 
     private void doSend() {
