@@ -1063,19 +1063,29 @@ input:focus{border-color:var(--accent)}
       if (kw && String(x.text).toLowerCase().indexOf(kw) < 0) return false;
       return true;
     }).sort(function (a, b) { return b.ts - a.ts; });
-    var got = list.slice(0, limit);
+    // 总量兜底：最多带 12000 字进上下文，防止一次搜 100 条把上下文撑爆（也省钱）
+    var MAX_CHARS = 12000, notes = [], chars = 0, cut = false;
+    for (var i = 0; i < list.length && notes.length < limit; i++) {
+      var t = clipText(list[i].text, 400);
+      if (notes.length && chars + t.length > MAX_CHARS) { cut = true; break; }
+      notes.push({
+        time: fmtTime(new Date(list[i].ts)),
+        text: t,
+        synced: !!list[i].synced
+      });
+      chars += t.length;
+    }
+    var hint = '';
+    if (notes.length < list.length) {
+      hint = '只返回了最新的 ' + notes.length + ' 条，共有 ' + list.length + ' 条匹配' +
+        (cut ? '（内容太多，已按长度截断）' : '');
+    }
     return {
       total_in_notebook: log.length,
       matched: list.length,
-      returned: got.length,
-      notes: got.map(function (x) {
-        return {
-          time: fmtTime(new Date(x.ts)),
-          text: clipText(x.text, 400),
-          synced: !!x.synced
-        };
-      }),
-      hint: list.length > got.length ? ('只返回了最新的 ' + got.length + ' 条，共有 ' + list.length + ' 条匹配') : ''
+      returned: notes.length,
+      notes: notes,
+      hint: hint
     };
   }
 
