@@ -209,16 +209,16 @@ input:focus{border-color:var(--accent)}
   <h1>想法速记</h1>
   <span class="spacer"></span>
   <button class="icon-btn" id="btnHistory">历史</button>
+  <button class="icon-btn" id="btnPullReplies">电脑</button>
   <button class="icon-btn" id="btnSettings">设置</button>
 </header>
 
 <nav class="tabs">
-  <button class="tab active" data-view="note">速记</button>
-  <button class="tab" data-view="chat">对话</button>
+  <button class="tab active" data-view="chat">对话</button>
   <button class="tab" data-view="voice">语音</button>
 </nav>
 
-<main id="viewNote">
+<main id="viewNote" hidden>
   <textarea id="input" placeholder="想到什么，直接写下…&#10;（长想法可以分段，写了就自动保存）" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
   <div class="toolbar">
     <button id="btnVoice" class="mic-btn" title="语音输入" aria-label="语音输入">
@@ -233,9 +233,10 @@ input:focus{border-color:var(--accent)}
   </div>
 </main>
 
-<main id="viewChat" hidden>
+<main id="viewChat">
   <div class="chatlog" id="chatLog"></div>
   <div class="chatbar">
+    <button id="btnToPC" class="mic-btn" title="发给电脑上的 Claude" aria-label="发给电脑">📤</button>
     <button id="btnChatVoice" class="mic-btn" title="语音输入" aria-label="语音输入">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
@@ -310,6 +311,22 @@ input:focus{border-color:var(--accent)}
   </div>
 </div>
 
+<!-- 发给电脑 -->
+<div class="sheet" id="sheetSend" hidden>
+  <div class="sheet-inner">
+    <h2>发给电脑上的 Claude<span class="spacer"></span>
+      <button class="icon-btn" data-close>关闭</button>
+    </h2>
+    <div class="hint" style="margin-bottom:8px">
+      说明一下为什么发、要它做什么。比如「这是我要学习的视频，帮我记下要点」。
+    </div>
+    <textarea id="sendReason" rows="3" placeholder="例如：这个视频讲的是……帮我记下来"></textarea>
+    <div class="hint" id="sendPreview"></div>
+    <button class="btn" id="btnSendToPC">发送</button>
+    <button class="btn ghost" data-close>取消</button>
+  </div>
+</div>
+
 <!-- 历史 -->
 <div class="sheet" id="sheetHistory" hidden>
   <div class="sheet-inner">
@@ -343,13 +360,27 @@ input:focus{border-color:var(--accent)}
   var sherpaLoaded = false;
 
   var DICT_HINT = '🎙 在听… 说完再点一下麦克风';
-  var dict = { on: false, stop: null, btn: null };
+  var dict = { on: false, stop: null, btn: null, runId: 0 };
+
+  // 中止当前这轮识别：先作废 runId，迟到的识别回调就写不回输入框了
+  // （用户反馈：说完发出去后，再说，刚发的内容又回到输入框 —— 就是迟到的回调干的）
+  function abortDict() {
+    dict.runId++;
+    if (dict.on) {
+      dict.on = false;
+      try { dict.stop && dict.stop(); } catch (e) {}
+      dict.stop = null;
+      if (dict.btn) dict.btn.classList.remove('rec');
+      dict.btn = null;
+    }
+  }
 
   function dictAvailable() { return !!(Sherpa || CapSR || SR); }
 
   function dictate(btn, el) {
     if (!el || !btn) return;
     if (dict.on) { try { dict.stop && dict.stop(); } catch (e) {} return; }
+    var myId = ++dict.runId;
     if (!dictAvailable()) {
       setStatus('这个环境用不了语音：APK 里用手机识别，用 Chrome 打开网页可识别', 'warn');
       return;
@@ -360,12 +391,14 @@ input:focus{border-color:var(--accent)}
     var lastText = '';
 
     function apply(text) {
+      if (myId !== dict.runId) return;   // 这一轮已结束，迟到的结果直接丢弃
       el.value = base + text;
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }
     function endUI(msg, kind) {
-      if (!dict.on) return;
+      if (myId !== dict.runId || !dict.on) return;   // 已被停止/发送收掉，不再回写状态
       dict.on = false; dict.stop = null; dict.btn = null;
+      dict.runId++;                                   // 作废本轮剩余回调
       btn.classList.remove('rec');
       el.setAttribute('placeholder', ph0);
       if (msg) setStatus(msg, kind || '');
@@ -679,6 +712,7 @@ input:focus{border-color:var(--accent)}
 
   // ---------- 保存 ----------
   function save() {
+    abortDict();
     var text = input.value.trim();
     if (!text) { input.focus(); return; }
     var item = { id: uid(), ts: Date.now(), text: text };
@@ -911,7 +945,7 @@ input:focus{border-color:var(--accent)}
   }
 
   // ---------- 视图切换 ----------
-  var view = 'note';
+  var view = 'chat';
   document.querySelectorAll('.tab').forEach(function (b) {
     b.addEventListener('click', function () {
       view = b.getAttribute('data-view');
@@ -927,7 +961,7 @@ input:focus{border-color:var(--accent)}
           else if (view === 'note') input.focus();
         } catch (e) {}
       }, 80);
-      if (view === 'chat') renderChat();
+      if (view === 'chat') { renderChat(); pullReplies().then(function () {}, function () {}); }
       if (view === 'voice') loadVoices();
     });
   });
@@ -997,6 +1031,163 @@ input:focus{border-color:var(--accent)}
     }, function () {});
   }
 
+
+  // ---------- 信箱：手机 → 电脑 Claude ----------
+  // 结构：inbox/<id>/note.md + meta.json (+ screen.jpg)；电脑回复写到 outbox/<id>.md
+  var pendingSend = '';
+
+  function inboxId() {
+    var d = new Date();
+    return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' +
+      pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '-' +
+      Math.random().toString(36).slice(2, 6);
+  }
+
+  function contentApi(path) {
+    return '/repos/' + cfg.owner + '/' + cfg.repo + '/contents/' +
+      String(path).split('/').map(encodeURIComponent).join('/');
+  }
+
+  // 上传单个文件（内容是 base64）；已存在就带 sha 覆盖
+  function putFile(path, b64, message) {
+    var apiPath = contentApi(path);
+    return gh(apiPath + '?ref=' + encodeURIComponent(cfg.branch))
+      .then(function (r) { return r.sha; }, function (e) {
+        if (e.status === 404) return null;
+        throw e;
+      })
+      .then(function (sha) {
+        var body = { message: message, content: b64, branch: cfg.branch };
+        if (sha) body.sha = sha;
+        return gh(apiPath, { method: 'PUT', body: JSON.stringify(body) });
+      });
+  }
+
+  // 发一条到电脑：opts = {text, reason, imageBase64, appName, source}
+  function sendToPC(opts) {
+    opts = opts || {};
+    if (!cfg || !cfg.token) return Promise.reject(new Error('还没接仓库，发不出去'));
+    var id = inboxId();
+    var now = new Date();
+    var note = '# 来自手机\n\n- 时间：' + fmtTime(now) + '\n' +
+      (opts.reason ? '- 说明：' + opts.reason + '\n' : '') +
+      (opts.appName ? '- 当前应用：' + opts.appName + '\n' : '') +
+      (opts.imageBase64 ? '- 附图：screen.jpg\n' : '') +
+      '\n正文：\n\n' + (opts.text || '（没有文字）') + '\n';
+    var meta = {
+      id: id, ts: now.getTime(), time: fmtTime(now),
+      source: opts.source || 'chat', app: opts.appName || '',
+      hasImage: !!opts.imageBase64, reason: opts.reason || ''
+    };
+    var chain = putFile('inbox/' + id + '/note.md', b64encodeUtf8(note), 'inbox ' + id);
+    if (opts.imageBase64) {
+      chain = chain.then(function () {
+        return putFile('inbox/' + id + '/screen.jpg', opts.imageBase64, 'inbox img ' + id);
+      });
+    }
+    chain = chain.then(function () {
+      return putFile('inbox/' + id + '/meta.json',
+        b64encodeUtf8(JSON.stringify(meta, null, 2)), 'inbox meta ' + id);
+    });
+    return chain.then(function () { return id; });
+  }
+
+  // 拉电脑的回信（outbox/*.md），新的插进对话
+  var pcSeen = lsGet('iv.pcSeen', []);
+  function pullReplies() {
+    if (!cfg || !cfg.token) return Promise.resolve(0);
+    return gh(contentApi('outbox') + '?ref=' + encodeURIComponent(cfg.branch))
+      .then(function (list) {
+        if (!Array.isArray(list)) return 0;
+        var files = list.filter(function (x) { return /\.md$/i.test(x.name); });
+        var added = 0, chain = Promise.resolve();
+        files.forEach(function (f) {
+          if (pcSeen.indexOf(f.name) >= 0) return;
+          chain = chain.then(function () {
+            return gh(contentApi('outbox/' + f.name) + '?ref=' + encodeURIComponent(cfg.branch))
+              .then(function (r) {
+                chats.push({
+                  role: 'assistant', source: 'pc',
+                  content: '🖥 电脑 Claude：\n\n' + b64decodeUtf8(r.content)
+                });
+                pcSeen.push(f.name);
+                added++;
+              }, function () {});
+          });
+        });
+        return chain.then(function () {
+          lsSet('iv.pcSeen', pcSeen.slice(-200));
+          if (added) { saveChats(); renderChat(); setStatus('收到电脑回复 ' + added + ' 条', 'ok'); }
+          return added;
+        });
+      }, function () { return 0; });
+  }
+
+  // 往对话里插一条提示（写进聊天记录，重开还在；喂模型时会过滤）
+  function pushNote(text, kind) {
+    chats.push({ role: 'tool', content: text, ts: Date.now() });
+    saveChats();
+    var el = document.createElement('div');
+    el.className = 'msg ' + (kind || 'tool');
+    el.textContent = text;
+    var box = $('#chatLog');
+    if (box) { box.appendChild(el); box.scrollTop = box.scrollHeight; }
+  }
+
+  // 打开「说明一下为什么发」的弹层
+  function askAndSendToPC(text) {
+    pendingSend = text || '';
+    var pv = $('#sendPreview');
+    if (pv) pv.textContent = text ? ('要发的内容：' + clipText(text, 60)) : '';
+    var rs = $('#sendReason');
+    if (rs) rs.value = '';
+    openSheet('#sheetSend');
+    setTimeout(function () { try { $('#sendReason').focus(); } catch (e) {} }, 120);
+  }
+
+  function doSendToPC(text, reason) {
+    pushNote('📤 正在发给电脑…', 'tool');
+    return sendToPC({ text: text, reason: reason, source: 'chat' }).then(function (id) {
+      pushNote('📤 已送达电脑信箱 · ' + id, 'tool');
+      setStatus('已发给电脑，等它回信', 'ok');
+      return id;
+    }, function (e) {
+      pushNote('📤 发送失败：' + ((e && e.message) || e), 'tool');
+      setStatus('发送失败：' + ((e && e.message) || e), 'err');
+      throw e;
+    });
+  }
+
+  function toolSendPC(args) {
+    var text = String(args.text || '').trim();
+    var reason = String(args.reason || '').trim();
+    if (!text) return { ok: false, error: '没有内容可发' };
+    doSendToPC(text, reason).then(function () {}, function () {});
+    return { ok: true, queued: true, note: '已开始发送到电脑信箱，电脑处理后会回信' };
+  }
+
+  // ---- 按钮绑定 ----
+  if ($('#btnToPC')) $('#btnToPC').addEventListener('click', function () {
+    var t = $('#chatInput').value.trim();
+    if (!t) { setStatus('先写点什么再发', 'warn'); return; }
+    askAndSendToPC(t);
+  });
+  if ($('#btnSendToPC')) $('#btnSendToPC').addEventListener('click', function () {
+    var reason = ($('#sendReason').value || '').trim();
+    var text = pendingSend;
+    $('#sheetSend').hidden = true;
+    if (!text) return;
+    $('#chatInput').value = '';
+    doSendToPC(text, reason).then(function () {}, function () {});
+  });
+  if ($('#btnPullReplies')) $('#btnPullReplies').addEventListener('click', function () {
+    if (!cfg || !cfg.token) { setStatus('还没接仓库', 'warn'); return; }
+    setStatus('正在看电脑有没有回信…', '');
+    pullReplies().then(function (n) {
+      if (!n) setStatus('暂时没有新回复', '');
+    }, function (e) { setStatus('拉取失败：' + ((e && e.message) || e), 'warn'); });
+  });
+
   // ---------- 速记工具（让 AI 能读、能搜、能写本机速记）----------
   // DeepSeek 走 OpenAI 兼容的 function calling；每轮最多来回 4 次，防止死循环
   var TOOL_MAX_ROUNDS = 4;
@@ -1026,6 +1217,21 @@ input:focus{border-color:var(--accent)}
           type: 'object',
           properties: {
             text: { type: 'string', description: '要保存的完整正文，不要改写用户的原意' }
+          },
+          required: ['text']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'send_to_pc',
+        description: '把内容发到用户电脑上的 Claude（异步：电脑处理完会回信，不是立刻回答）。用户说「发给你电脑上的 Claude」「让电脑看看」「传给电脑」时调用。',
+        parameters: {
+          type: 'object',
+          properties: {
+            text: { type: 'string', description: '要发过去的正文' },
+            reason: { type: 'string', description: '为什么要发、让电脑做什么' }
           },
           required: ['text']
         }
@@ -1128,6 +1334,7 @@ input:focus{border-color:var(--accent)}
       if (name === 'search_notes') return toolSearch(args || {});
       if (name === 'save_note') return toolSave(args || {});
       if (name === 'note_stats') return toolStats(args || {});
+      if (name === 'send_to_pc') return toolSendPC(args || {});
       return { error: '没有这个工具：' + name };
     } catch (e) {
       return { error: (e && e.message) || String(e) };
@@ -1283,6 +1490,7 @@ input:focus{border-color:var(--accent)}
 
   function sendChat() {
     if (sending) return;
+    abortDict();
     var text = $('#chatInput').value.trim();
     if (!text) return;
     if (!ai || !ai.key) {
@@ -1671,10 +1879,12 @@ input:focus{border-color:var(--accent)}
   // ---------- 启动 ----------
   renderStatus();
   renderVoices();
+  renderChat();
   applyPreconf();          // 私人版 APK 会带 preconf.json，自动把密钥/令牌填好
   if (cfg && cfg.token) syncQueue().then(renderStatus, function () {});
   // 启动后把当月/上月速记拉下来，对话里的 AI 才查得到（不影响手动操作）
   if (cfg && cfg.token) setTimeout(function () { pullFromCloud(); }, 1500);
+  if (cfg && cfg.token) setTimeout(function () { pullReplies().then(function () {}, function () {}); }, 5000);
   window.addEventListener('online', function () {
     if (cfg && cfg.token) syncQueue().then(renderStatus, function () {});
   });
@@ -1682,7 +1892,7 @@ input:focus{border-color:var(--accent)}
     if (!document.hidden && cfg && cfg.token && queue.length) syncQueue().then(renderStatus, function () {});
   });
   // 自动聚焦（手机上可能不弹键盘，无害）
-  setTimeout(function () { try { input.focus(); } catch (e) {} }, 300);
+  setTimeout(function () { try { $('#chatInput').focus(); } catch (e) {} }, 300);
 
   // service worker（离线打开）
   if ('serviceWorker' in navigator) {
