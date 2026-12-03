@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SherpaAsrPlugin.class);
         registerPlugin(FloatingWindowPlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
+        registerPlugin(FileBoxPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Android 13+：前台服务通知需要用户允许（不允许也能用，只是看不到通知）

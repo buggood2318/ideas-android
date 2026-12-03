@@ -201,6 +201,11 @@ input:focus{border-color:var(--accent)}
   border:1px solid var(--line);font-size:14px;font-weight:500;
 }
 .rec-dot{width:10px;height:10px;border-radius:50%;background:#fff;opacity:.9}
+.file-item{border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;background:var(--card)}
+.file-name{font-weight:600;font-size:14px;word-break:break-all;line-height:1.4}
+.file-meta{color:var(--muted);font-size:12px;margin-top:4px}
+.file-cap{font-size:13px;margin-top:6px}
+.file-dl{margin-top:10px}
 </style>
 </head>
 <body>
@@ -210,6 +215,7 @@ input:focus{border-color:var(--accent)}
   <span class="spacer"></span>
   <button class="icon-btn" id="btnHistory">历史</button>
   <button class="icon-btn" id="btnPullReplies">电脑</button>
+  <button class="icon-btn" id="btnFiles">文件</button>
   <button class="icon-btn" id="btnSettings">设置</button>
 </header>
 
@@ -264,6 +270,21 @@ input:focus{border-color:var(--accent)}
     <button id="btnVoiceRefresh" class="icon-btn" style="height:52px">刷新</button>
   </div>
 </main>
+
+<!-- 文件收件箱 -->
+<div class="sheet" id="sheetFiles" hidden>
+  <div class="sheet-inner">
+    <h2>文件收件箱<span class="spacer"></span>
+      <button class="icon-btn" data-close>关闭</button>
+    </h2>
+    <div class="hint" id="filesHint">正在读取…</div>
+    <div id="filesList"></div>
+    <button class="btn ghost" id="btnFilesRefresh">刷新</button>
+    <div class="hint" style="margin-top:10px">
+      电脑做好的视频/图片会出现在这里。点「下载到手机」存进相册同级的下载目录，然后可以直接播放。
+    </div>
+  </div>
+</div>
 
 <!-- 设置 -->
 <div class="sheet" id="sheetSettings" hidden>
@@ -861,6 +882,104 @@ input:focus{border-color:var(--accent)}
     $('#sheetSettings').hidden = true;
   });
 
+  // ---------- 文件收件箱（电脑成品 → 手机）----------
+  var FB = null;
+  try {
+    FB = (window.Capacitor && window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.FileBox) || null;
+  } catch (e) { FB = null; }
+
+  function fmtSize(n) {
+    n = n || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return n + ' B';
+  }
+
+  function loadFileBox() {
+    var hint = $('#filesHint'), list = $('#filesList');
+    if (!hint || !list) return;
+    list.innerHTML = '';
+    if (!cfg || !cfg.token) { hint.textContent = '需要 GitHub 令牌，先在设置里填好'; return; }
+    hint.textContent = '正在读取清单…';
+    gh('/repos/' + cfg.owner + '/' + cfg.repo + '/contents/files/manifest.json?ref=' + cfg.branch)
+      .then(function (r) {
+        var m = {};
+        try { m = JSON.parse(b64decodeUtf8(r.content || '')); } catch (e) { m = {}; }
+        var items = (m && m.items) || [];
+        if (!items.length) { hint.textContent = '还没有文件。电脑发布后会出现在这里。'; return; }
+        hint.textContent = '共 ' + items.length + ' 个文件 · 更新于 ' + (m.updated || '');
+        var kindName = { video: '视频', image: '图片' };
+        list.innerHTML = items.map(function (it, i) {
+          return '<div class="file-item">' +
+            '<div class="file-name">' + escapeHtml(it.name) + '</div>' +
+            '<div class="file-meta">' + (kindName[it.type] || '文件') + ' · ' + fmtSize(it.size) +
+            ' · ' + escapeHtml(it.created || '') + '</div>' +
+            (it.caption ? '<div class="file-cap">' + escapeHtml(it.caption) + '</div>' : '') +
+            '<button class="btn ghost file-dl" data-i="' + i + '">' +
+            (FB ? '下载到手机' : '下载') + '</button>' +
+            '</div>';
+        }).join('');
+        Array.prototype.forEach.call(list.querySelectorAll('.file-dl'), function (b) {
+          b.addEventListener('click', function () { downloadFile(items[+b.getAttribute('data-i')], b); });
+        });
+      })
+      .catch(function (e) {
+        hint.textContent = '读取失败：' + ((e && e.message) || e);
+      });
+  }
+
+  function downloadFile(it, btn) {
+    if (!it) return;
+    var url = 'https://api.github.com/repos/' + cfg.owner + '/' + cfg.repo +
+      '/releases/assets/' + it.asset;
+    var mime = it.type === 'video' ? 'video/mp4' :
+      it.type === 'image' ? (/(\.png)$/i.test(it.name) ? 'image/png' : 'image/jpeg') :
+        'application/octet-stream';
+    btn.disabled = true;
+    btn.textContent = '下载中…';
+    if (FB) {
+      var h = null;
+      try {
+        h = FB.addListener('progress', function (p) {
+          if (p && p.percent >= 0) btn.textContent = '下载 ' + p.percent + '%';
+        });
+      } catch (e) {}
+      var done = function () {
+        btn.disabled = false;
+        btn.textContent = '重新下载';
+        if (h && h.remove) h.remove();
+      };
+      Promise.resolve(FB.download({ url: url, token: cfg.token, name: it.name, mime: mime }))
+        .then(function () { btn.textContent = '已保存 ✓'; btn.disabled = false; if (h && h.remove) h.remove(); })
+        .catch(function (e) {
+          done();
+          alert('下载失败：' + ((e && e.message) || e));
+        });
+    } else {
+      fetch(url, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/octet-stream' } })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+        .then(function (b) {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(b);
+          a.download = it.name;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+          btn.disabled = false; btn.textContent = '重新下载';
+        })
+        .catch(function (e) {
+          btn.disabled = false; btn.textContent = '下载';
+          alert('手机版才能直接存文件；浏览器下载失败：' + ((e && e.message) || e));
+        });
+    }
+  }
+
+  if ($('#btnFiles')) $('#btnFiles').addEventListener('click', function () {
+    openSheet('#sheetFiles');
+    loadFileBox();
+  });
+  if ($('#btnFilesRefresh')) $('#btnFilesRefresh').addEventListener('click', loadFileBox);
+
   // ---------- 历史 ----------
   var historyOpen = false;
   $('#btnHistory').addEventListener('click', function () {
@@ -1326,7 +1445,11 @@ input:focus{border-color:var(--accent)}
     try {
       h = UP.addListener('progress', function (p) {
         if (p && p.percent >= 0) {
-          updSay('下载中 ' + p.percent + '%…');
+          var mb = function (n) { return (n / 1048576).toFixed(1); };
+          var txt = '下载中 ' + p.percent + '%';
+          if (p.total > 0) txt += '（' + mb(p.done) + ' / ' + mb(p.total) + ' MB）';
+          txt += '，请保持 App 在前台';
+          updSay(txt);
           if (btn) btn.textContent = '下载 ' + p.percent + '%';
         }
       });
@@ -2068,6 +2191,10 @@ input:focus{border-color:var(--accent)}
   // 启动后把当月/上月速记拉下来，对话里的 AI 才查得到（不影响手动操作）
   if (cfg && cfg.token) setTimeout(function () { pullFromCloud(); }, 1500);
   if (cfg && cfg.token) setTimeout(function () { pullReplies().then(function () {}, function () {}); }, 5000);
+  // 开着 App 时每 45 秒看一次电脑有没有回信，不用用户手动点「电脑」
+  setInterval(function () {
+    if (!document.hidden && cfg && cfg.token) pullReplies().then(function () {}, function () {});
+  }, 45000);
   window.addEventListener('online', function () {
     if (cfg && cfg.token) syncQueue().then(renderStatus, function () {});
   });
