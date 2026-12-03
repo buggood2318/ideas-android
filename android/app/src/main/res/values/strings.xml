@@ -1,8 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">想法速记</string>
-    <string name="title_activity_main">想法速记</string>
+    <string name="app_name">随身worker</string>
+    <string name="title_activity_main">随身worker</string>
     <string name="package_name">com.buggood2318.ideavault</string>
     <string name="custom_url_scheme">com.buggood2318.ideavault</string>
-    <string name="accessibility_desc">让「想法速记」的悬浮球能截取当前屏幕，发给你电脑上的 Claude 看。只截屏，不读取你的打字内容。</string>
+    <string name="accessibility_desc">让「随身worker」的悬浮球能截取当前屏幕，发给你电脑上的 Claude 看。只截屏，不读取你的打字内容。</string>
 </resources>

@@ -2,7 +2,7 @@
   "name": "idea-vault-app",
   "version": "1.0.0",
   "private": true,
-  "description": "想法速记 + 对话",
+  "description": "随身worker + 对话",
   "dependencies": {
     "@capacitor-community/speech-recognition": "^6.0.1",
     "@capacitor/android": "^6.2.0",

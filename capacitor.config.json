@@ -1,6 +1,6 @@
 {
   "appId": "com.buggood2318.ideavault",
-  "appName": "想法速记",
+  "appName": "随身worker",
   "webDir": "www",
   "server": {
     "androidScheme": "https"

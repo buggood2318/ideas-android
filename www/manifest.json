@@ -1,6 +1,6 @@
 {
-  "name": "想法速记",
-  "short_name": "想法速记",
+  "name": "随身worker",
+  "short_name": "随身worker",
   "description": "随手记下想法，自动存进自己的 GitHub 仓库",
   "start_url": "./index.html",
   "scope": "./",

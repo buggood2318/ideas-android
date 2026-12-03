@@ -104,7 +104,7 @@ public class FloatingService extends Service {
         } else {
             b = new Notification.Builder(this);
         }
-        return b.setContentTitle("想法速记")
+        return b.setContentTitle("随身worker")
                 .setContentText("悬浮球开着，随时记一笔")
                 .setSmallIcon(android.R.drawable.ic_menu_edit)
                 .setContentIntent(pi)
@@ -283,7 +283,7 @@ public class FloatingService extends Service {
 
     private void doCapture() {
         if (!ShotAccessibilityService.isReady()) {
-            Toast.makeText(this, "先去「设置 → 无障碍」打开「想法速记截屏」，一次就好", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "先去「设置 → 无障碍」打开「随身worker截屏」，一次就好", Toast.LENGTH_LONG).show();
             try {
                 Intent i = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -357,7 +357,7 @@ public class FloatingService extends Service {
         if (plugin != null) {
             plugin.emitSend(text, reason, lastShot);
         } else {
-            Toast.makeText(this, "已暂存，打开「想法速记」后会发出去", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "已暂存，打开「随身worker」后会发出去", Toast.LENGTH_LONG).show();
         }
         if (etText != null) etText.setText("");
         if (etReason != null) etReason.setText("");

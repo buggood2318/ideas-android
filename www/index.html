@@ -7,10 +7,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="想法速记">
+<meta name="apple-mobile-web-app-title" content="随身worker">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>想法速记</title>
+<title>随身worker</title>
 <style>
 :root{
   --bg:#f6f4f1; --card:#ffffff; --text:#1d1b19; --muted:#8a8279;
@@ -206,7 +206,7 @@ input:focus{border-color:var(--accent)}
 <body>
 
 <header>
-  <h1>想法速记</h1>
+  <h1>随身worker</h1>
   <span class="spacer"></span>
   <button class="icon-btn" id="btnHistory">历史</button>
   <button class="icon-btn" id="btnPullReplies">电脑</button>
@@ -629,7 +629,7 @@ input:focus{border-color:var(--accent)}
   }
   function fileHeader(ts) {
     var d = new Date(ts);
-    return '# 想法速记 · ' + d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月\n\n';
+    return '# 随身worker · ' + d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月\n\n';
   }
   function entryText(item) {
     var lines = item.text.split('\n');
@@ -1248,7 +1248,7 @@ input:focus{border-color:var(--accent)}
         setStatus('悬浮球已开启', 'ok');
         return Promise.resolve(FW.canCapture()).then(function (c) {
           if (c && !c.ready) {
-            if (confirm('截屏还需要开启「想法速记截屏」无障碍服务，现在去设置？')) {
+            if (confirm('截屏还需要开启「随身worker截屏」无障碍服务，现在去设置？')) {
               try { FW.openAccessibility(); } catch (e) {}
             }
           }
