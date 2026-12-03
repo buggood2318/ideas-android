@@ -31,6 +31,8 @@ import java.net.URL;
 public class AppUpdaterPlugin extends Plugin {
 
     private static final String UA = "IdeaVaultUpdater";
+    // 同一次更新只允许一个下载，避免两路同时写同一个文件
+    private static volatile boolean downloading = false;
 
     private String versionName() {
         try {
@@ -129,6 +131,10 @@ public class AppUpdaterPlugin extends Plugin {
             call.reject("缺少下载地址");
             return;
         }
+        if (downloading) {
+            call.reject("正在下载更新，请稍等");
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
             try {
                 Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -142,6 +148,7 @@ public class AppUpdaterPlugin extends Plugin {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                downloading = true;
                 try {
                     URL u = new URL(url);
                     HttpURLConnection c = (HttpURLConnection) u.openConnection();
@@ -189,6 +196,8 @@ public class AppUpdaterPlugin extends Plugin {
                     call.resolve(r);
                 } catch (Exception e) {
                     call.reject("下载失败：" + e.getMessage());
+                } finally {
+                    downloading = false;
                 }
             }
         }).start();
