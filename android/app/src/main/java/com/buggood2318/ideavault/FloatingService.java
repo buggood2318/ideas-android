@@ -41,6 +41,7 @@ public class FloatingService extends Service {
     public static final int NOTIF_ID = 4711;
     public static FloatingWindowPlugin plugin;
     public static volatile boolean running = false;
+    private static FloatingService instance;
 
     private WindowManager wm;
     private View bubble;
@@ -69,6 +70,7 @@ public class FloatingService extends Service {
         }
         showBubble();
         running = true;
+        instance = this;
     }
 
     @Override
@@ -79,6 +81,7 @@ public class FloatingService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        instance = null;
         try { if (panel != null) wm.removeView(panel); } catch (Exception ignored) { }
         try { if (bubble != null) wm.removeView(bubble); } catch (Exception ignored) { }
         super.onDestroy();
@@ -329,6 +332,11 @@ public class FloatingService extends Service {
 
     /** 截屏时把悬浮窗整体藏起来，避免截到自己 */
     private void setFloatVisible(final boolean visible) {
+        applyFloatVisible(visible);
+    }
+
+    /** 同一条路：面板截屏和插件调试截屏都用它，保证藏的是同一个球 */
+    private void applyFloatVisible(final boolean visible) {
         ui.post(new Runnable() {
             @Override public void run() {
                 int v = visible ? View.VISIBLE : View.GONE;
@@ -336,6 +344,12 @@ public class FloatingService extends Service {
                 try { if (panel != null) panel.setVisibility(v); } catch (Exception ignored) { }
             }
         });
+    }
+
+    /** 给插件调试截屏用：悬浮服务没起来时什么也不做 */
+    public static void setOverlayVisible(boolean visible) {
+        FloatingService s = instance;
+        if (s != null) s.applyFloatVisible(visible);
     }
 
     private void doSend() {

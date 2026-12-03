@@ -528,6 +528,7 @@ input:focus{border-color:var(--accent)}
       if (p.cfg && (!cfg || !cfg.token)) { cfg = p.cfg; lsSet('iv.cfg', cfg); }
       if (p.ai && (!ai || !ai.key)) { ai = p.ai; lsSet('iv.ai', ai); }
       renderStatus();
+      renderChat();   // 刚填上密钥时，聊天区那句「还没配 AI 密钥」要跟着消失
       if (cfg && cfg.token) syncQueue().then(renderStatus, function () {});
     }).catch(function () { /* 没有预置文件就按原来的手工设置走 */ });
   }

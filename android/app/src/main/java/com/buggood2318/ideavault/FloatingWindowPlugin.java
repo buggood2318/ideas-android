@@ -140,7 +140,13 @@ public class FloatingWindowPlugin extends Plugin {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                // 和面板截屏走同一条路：先藏球，等一帧，再抓，最后放回来
+                FloatingService.setOverlayVisible(false);
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException ignored) { }
                 String b64 = ShotAccessibilityService.captureJpegBase64(1080, 78);
+                FloatingService.setOverlayVisible(true);
                 JSObject r = new JSObject();
                 r.put("ok", b64 != null);
                 if (b64 != null) {
