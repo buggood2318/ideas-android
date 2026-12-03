@@ -931,8 +931,11 @@ input:focus{border-color:var(--accent)}
 
   function downloadFile(it, btn) {
     if (!it) return;
-    var url = 'https://api.github.com/repos/' + cfg.owner + '/' + cfg.repo +
-      '/releases/assets/' + it.asset;
+    // 有直链（国内 COS）就直接用；没有就走 GitHub 附件（要带令牌）
+    var direct = it.url || '';
+    var url = direct || ('https://api.github.com/repos/' + cfg.owner + '/' + cfg.repo +
+      '/releases/assets/' + it.asset);
+    var needAuth = !direct;
     var mime = it.type === 'video' ? 'video/mp4' :
       it.type === 'image' ? (/(\.png)$/i.test(it.name) ? 'image/png' : 'image/jpeg') :
         'application/octet-stream';
@@ -950,14 +953,16 @@ input:focus{border-color:var(--accent)}
         btn.textContent = '重新下载';
         if (h && h.remove) h.remove();
       };
-      Promise.resolve(FB.download({ url: url, token: cfg.token, name: it.name, mime: mime }))
+      Promise.resolve(FB.download({ url: url, token: needAuth ? cfg.token : '', name: it.name, mime: mime }))
         .then(function () { btn.textContent = '已保存 ✓'; btn.disabled = false; if (h && h.remove) h.remove(); })
         .catch(function (e) {
           done();
           alert('下载失败：' + ((e && e.message) || e));
         });
     } else {
-      fetch(url, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/octet-stream' } })
+      fetch(url, { headers: needAuth
+        ? { Authorization: 'Bearer ' + cfg.token, Accept: 'application/octet-stream' }
+        : { Accept: '*/*' } })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
         .then(function (b) {
           var a = document.createElement('a');
