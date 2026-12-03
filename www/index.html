@@ -38,14 +38,15 @@ body{
   overscroll-behavior:none;
 }
 header{
-  display:flex;align-items:center;gap:8px;
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   padding:14px 16px 10px;
 }
-header h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.5px}
+header h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.5px;white-space:nowrap}
 header .spacer{flex:1}
 .icon-btn{
   border:1px solid var(--line);background:var(--card);color:var(--text);
-  border-radius:12px;padding:7px 12px;font-size:13px;cursor:pointer;
+  border-radius:12px;padding:7px 10px;font-size:13px;cursor:pointer;
+  white-space:nowrap;flex:0 0 auto;
 }
 .icon-btn:active{transform:scale(.96)}
 main{flex:1 1 auto;display:flex;flex-direction:column;padding:0 16px 12px;min-height:0;overflow:hidden}
