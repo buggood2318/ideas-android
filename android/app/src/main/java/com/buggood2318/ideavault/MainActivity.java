@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         // 必须先注册插件，再交给 BridgeActivity 初始化
         registerPlugin(SherpaAsrPlugin.class);
         registerPlugin(FloatingWindowPlugin.class);
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Android 13+：前台服务通知需要用户允许（不允许也能用，只是看不到通知）

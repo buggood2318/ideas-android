@@ -290,6 +290,10 @@ input:focus{border-color:var(--accent)}
       需要允许「显示在其他应用上层」；<b>截屏</b>还要到系统设置里开启无障碍服务（用一次开一次，之后不用管）。
     </div>
 
+    <label style="margin-top:24px">App 更新（装 APK 才有）</label>
+    <button class="btn ghost" id="btnCheckUpd">检查更新</button>
+    <div class="hint" id="updText">网页版会自动更新，不用管这里。</div>
+
     <details style="margin-top:16px">
       <summary style="font-size:13px;color:var(--muted);cursor:pointer;padding:6px 0">
         高级设置（已经填好，一般不用动）
@@ -1265,6 +1269,107 @@ input:focus{border-color:var(--accent)}
     toggleFloat();
   });
   setupFloating();
+
+  // ---------- App 内更新（APK 专属）----------
+  var UP = null;
+  try {
+    UP = (window.Capacitor && window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.AppUpdater) || null;
+  } catch (e) { UP = null; }
+
+  function verNum(v) {
+    return String(v || '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
+  }
+  function verCmp(a, b) {
+    var A = verNum(a), B = verNum(b), n = Math.max(A.length, B.length);
+    for (var i = 0; i < n; i++) {
+      var x = A[i] || 0, y = B[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+  function updSay(msg, tone) {
+    var el = $('#updText');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.color = tone === 'err' ? '#c0392b' : tone === 'ok' ? '#2e7d32' : '';
+  }
+
+  function checkUpdate(manual) {
+    if (!UP) { if (manual) alert('网页版会自动更新，这里不用管'); return; }
+    if (!cfg || !cfg.token) { if (manual) alert('需要 GitHub 令牌才能检查更新'); return; }
+    var btn = $('#btnCheckUpd');
+    updSay('正在检查…');
+    if (btn) { btn.disabled = true; btn.textContent = '检查中…'; }
+    Promise.resolve(UP.check({ repo: 'buggood2318/ideas-android', token: cfg.token })).then(function (r) {
+      if (btn) { btn.disabled = false; btn.textContent = '检查更新'; }
+      if (!r) { updSay('检查失败', 'err'); return; }
+      updSay('当前 v' + r.current + ' · 最新 v' + r.latest);
+      if (verCmp(r.latest, r.current) > 0) {
+        if (confirm('发现新版本 v' + r.latest + '（当前 v' + r.current + '），现在下载并安装？')) doUpdate(r);
+      } else if (manual) {
+        alert('已是最新版 v' + r.current);
+      }
+    }).catch(function (e) {
+      if (btn) { btn.disabled = false; btn.textContent = '检查更新'; }
+      updSay('检查失败：' + ((e && e.message) || e), 'err');
+    });
+  }
+
+  var updating = false;
+  function doUpdate(r) {
+    if (updating) return;
+    updating = true;
+    var btn = $('#btnCheckUpd');
+    if (btn) { btn.disabled = true; btn.textContent = '下载中…'; }
+    var h = null;
+    try {
+      h = UP.addListener('progress', function (p) {
+        if (p && p.percent >= 0) {
+          updSay('下载中 ' + p.percent + '%…');
+          if (btn) btn.textContent = '下载 ' + p.percent + '%';
+        }
+      });
+    } catch (e) {}
+    Promise.resolve(UP.download({
+      url: r.url, token: cfg.token, name: 'update-' + r.latest + '.apk'
+    })).then(function () {
+      updSay('下载完成，已打开安装界面', 'ok');
+      if (btn) { btn.disabled = false; btn.textContent = '检查更新'; }
+      updating = false;
+      if (h && h.remove) h.remove();
+    }).catch(function (e) {
+      updSay('下载失败：' + ((e && e.message) || e), 'err');
+      if (btn) { btn.disabled = false; btn.textContent = '检查更新'; }
+      updating = false;
+      if (h && h.remove) h.remove();
+    });
+  }
+
+  if ($('#btnCheckUpd')) $('#btnCheckUpd').addEventListener('click', function () { checkUpdate(true); });
+
+  if (UP) {
+    Promise.resolve(UP.current()).then(function (r) {
+      if (r && r.version) updSay('当前版本 v' + r.version + '（网页版自动更新，这里管 APK）');
+    }).catch(function () {});
+    // 启动 6 秒后自动查一次，每天最多一次；有新版才问
+    setTimeout(function () {
+      if (!cfg || !cfg.token) return;
+      var today = new Date().toISOString().slice(0, 10);
+      if (localStorage.getItem('iv.updDay') === today) return;
+      localStorage.setItem('iv.updDay', today);
+      Promise.resolve(UP.check({ repo: 'buggood2318/ideas-android', token: cfg.token })).then(function (r) {
+        if (r && verCmp(r.latest, r.current) > 0) {
+          updSay('有新版本 v' + r.latest + '，点「检查更新」安装');
+          if (localStorage.getItem('iv.updPrompt') !== r.latest &&
+              confirm('有新版本 v' + r.latest + '（当前 v' + r.current + '），现在更新？')) {
+            localStorage.setItem('iv.updPrompt', r.latest);
+            doUpdate(r);
+          }
+        }
+      }).catch(function () {});
+    }, 6000);
+  }
 
   // ---------- 速记工具（让 AI 能读、能搜、能写本机速记）----------
   // DeepSeek 走 OpenAI 兼容的 function calling；每轮最多来回 4 次，防止死循环
