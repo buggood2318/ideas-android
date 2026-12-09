@@ -21,7 +21,7 @@ import com.k2fsa.sherpa.onnx.OnlineRecognizer;
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OnlineRecognizerResult;
 import com.k2fsa.sherpa.onnx.OnlineStream;
-import com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig;
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -30,10 +30,13 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * 端侧离线语音识别（sherpa-onnx + zipformer2-ctc 中文 int8 模型）
+ * 端侧离线语音识别（sherpa-onnx + zipformer 中英双语模型）
  *
  * 为什么要它：手机系统语音识别在部分 ROM 上不可用/不准，且要联网；
- * 这个插件把 26MB 模型打进 APK，完全离线、边说边出字。
+ * 这个插件把中英双语模型打进 APK，完全离线、边说边出字。
+ * 相比原来的纯中文 CTC 模型，现在能识别英文单词、字母和中英混说。
+ * 注意：编码器用我们自己做的动态量化（30MB），解码器/连接器必须保留 fp32；
+ * 官方发布的 int8 解码器/连接器会把整句话吃掉，不能用。
  *
  * 前端约定（Capacitor）：
  *   await SherpaAsr.init()          -> { ready:true }
@@ -49,7 +52,9 @@ public class SherpaAsrPlugin extends Plugin {
 
     private static final String TAG = "SherpaAsr";
     private static final int SAMPLE_RATE = 16000;
-    private static final String MODEL_ASSET = "asr/model.int8.onnx";
+    private static final String ENCODER_ASSET = "asr/encoder-q8.onnx";
+    private static final String DECODER_ASSET = "asr/decoder-epoch-99-avg-1.onnx";
+    private static final String JOINER_ASSET = "asr/joiner-epoch-99-avg-1.onnx";
     private static final String TOKENS_ASSET = "asr/tokens.txt";
     private static final String PROBE_ASSET = "asr/probe.wav";
 
@@ -85,15 +90,20 @@ public class SherpaAsrPlugin extends Plugin {
 
     private synchronized OnlineRecognizer ensureRecognizer() throws IOException {
         if (recognizer != null) return recognizer;
-        File model = assetToFile(MODEL_ASSET);
+        File encoder = assetToFile(ENCODER_ASSET);
+        File decoder = assetToFile(DECODER_ASSET);
+        File joiner = assetToFile(JOINER_ASSET);
         File tokens = assetToFile(TOKENS_ASSET);
         // AAR 版 API 是 Kotlin data class：直接 new + setter，没有 builder()
-        OnlineZipformer2CtcModelConfig ctc = new OnlineZipformer2CtcModelConfig();
-        ctc.setModel(model.getAbsolutePath());
+        OnlineTransducerModelConfig transducer = new OnlineTransducerModelConfig();
+        transducer.setEncoder(encoder.getAbsolutePath());
+        transducer.setDecoder(decoder.getAbsolutePath());
+        transducer.setJoiner(joiner.getAbsolutePath());
 
         OnlineModelConfig mc = new OnlineModelConfig();
-        mc.setZipformer2Ctc(ctc);
+        mc.setTransducer(transducer);
         mc.setTokens(tokens.getAbsolutePath());
+        mc.setModelType("zipformer");
         mc.setNumThreads(2);
         mc.setDebug(false);
 
