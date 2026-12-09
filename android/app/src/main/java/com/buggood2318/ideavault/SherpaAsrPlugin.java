@@ -90,6 +90,9 @@ public class SherpaAsrPlugin extends Plugin {
 
     private synchronized OnlineRecognizer ensureRecognizer() throws IOException {
         if (recognizer != null) return recognizer;
+        // 老版本的纯中文模型占 26MB，升级后清掉，别让手机白占空间
+        File legacy = new File(getContext().getFilesDir(), "asr/model.int8.onnx");
+        if (legacy.exists()) legacy.delete();
         File encoder = assetToFile(ENCODER_ASSET);
         File decoder = assetToFile(DECODER_ASSET);
         File joiner = assetToFile(JOINER_ASSET);
