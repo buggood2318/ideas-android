@@ -774,7 +774,7 @@ input:focus{border-color:var(--accent)}
     return JSON.parse(s);
   }
 
-  function organizeText(text) {
+  function organizeText(text, plainJSON) {
     if (!ai || !ai.key) return Promise.reject(new Error('还没配 DeepSeek 密钥'));
     var model = ai.model || AI_DEFAULT_MODEL;
     var body = {
@@ -786,13 +786,15 @@ input:focus{border-color:var(--accent)}
         { role: 'user', content: '把下面这条速记整理成 JSON，字段：title（12 字内短标题）、tags（2~4 个，中文短词，不带 #）、summary（30 字内摘要，保留原意）、actionable（true/false，是不是一件要去做的事）、action（如果 actionable，给一句 20 字内的行动建议，否则空字符串）。\n\n速记：' + text }
       ]
     };
-    if (!/reasoner/i.test(model)) body.response_format = { type: 'json_object' };
+    if (!plainJSON && !/reasoner/i.test(model)) body.response_format = { type: 'json_object' };
     return fetch(ai.base + '/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ai.key },
       body: JSON.stringify(body)
     }).then(function (res) {
       if (!res.ok) {
+        // 有的模型/版本不认 response_format，400 时退回普通模式再试一次
+        if (!plainJSON && res.status === 400) return organizeText(text, true);
         return res.text().then(function (t) {
           var msg = 'HTTP ' + res.status;
           try { var j = JSON.parse(t); if (j.error && j.error.message) msg += ' ' + j.error.message; } catch (e) {}
