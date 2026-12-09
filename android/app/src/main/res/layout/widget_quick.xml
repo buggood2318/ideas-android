@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="10dp"
+    android:background="@drawable/widget_bg">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="随身worker"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:textColor="#1D1B19"
+        android:paddingLeft="2dp"
+        android:paddingBottom="6dp" />
+
+    <TextView
+        android:id="@+id/widget_voice"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:text="🎙 语音"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:textColor="#C96442"
+        android:background="@drawable/widget_btn_accent"
+        android:contentDescription="语音速记" />
+
+    <TextView
+        android:id="@+id/widget_note"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:text="✏️ 写一句"
+        android:textSize="14sp"
+        android:textColor="#1D1B19"
+        android:background="@drawable/widget_btn"
+        android:contentDescription="写一句" />
+
+    <TextView
+        android:id="@+id/widget_chat"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:text="💬 对话"
+        android:textSize="14sp"
+        android:textColor="#1D1B19"
+        android:background="@drawable/widget_btn"
+        android:contentDescription="打开对话" />
+</LinearLayout>

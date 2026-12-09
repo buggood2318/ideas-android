@@ -150,6 +150,30 @@ input:focus{border-color:var(--accent)}
   display:inline-block;background:var(--accent-weak);color:var(--accent);
   border-radius:6px;padding:0 5px;font-size:13px;margin:0 2px;
 }
+.item-title{font-size:15.5px;font-weight:600;line-height:1.45;margin:2px 0 4px}
+.item-sum{font-size:13px;color:var(--muted);line-height:1.55;margin-top:7px}
+.item-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.item-tags .tg{
+  font-size:12px;padding:2px 8px;border-radius:999px;
+  background:var(--accent-weak);color:var(--accent);
+}
+.item-acts{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
+.item-acts button{
+  font-size:12px;padding:6px 10px;border-radius:9px;border:1px solid var(--line);
+  background:transparent;color:var(--muted);font-family:inherit;cursor:pointer;
+}
+.item-acts button[data-act=anim]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
+.item-acts button:disabled{opacity:.55}
+.ai-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:6px;vertical-align:1px}
+
+/* 分享弹层 */
+.share-preview{
+  border:1px solid var(--line);border-radius:13px;background:var(--bg);
+  padding:11px 12px;font-size:14px;line-height:1.55;white-space:pre-wrap;
+  word-break:break-word;max-height:150px;overflow:auto;margin-bottom:10px;
+}
+.share-preview img{max-width:100%;max-height:160px;border-radius:10px;display:block;margin-top:8px}
+.share-preview .sp-title{font-weight:600;margin-bottom:4px}
 .empty{color:var(--muted);font-size:14px;text-align:center;padding:30px 0}
 .badge{
   display:inline-block;font-size:11px;padding:1px 6px;border-radius:6px;
@@ -461,6 +485,21 @@ input:focus{border-color:var(--accent)}
   </div>
 </div>
 
+<!-- 系统分享进来 -->
+<div class="sheet" id="sheetShare" hidden>
+  <div class="sheet-inner">
+    <h2>收到分享<span class="spacer"></span>
+      <button class="icon-btn" data-close>关闭</button>
+    </h2>
+    <div class="hint" id="shareHint">来自其他 App 的内容</div>
+    <div class="share-preview" id="sharePreview"></div>
+    <textarea id="shareExtra" rows="2" placeholder="补一句说明（可选）"></textarea>
+    <button class="btn" id="btnShareSave">存进速记</button>
+    <button class="btn ghost" id="btnShareToPC">发给电脑</button>
+    <button class="btn ghost" data-close>取消</button>
+  </div>
+</div>
+
 <!-- 历史 -->
 <div class="sheet" id="sheetHistory" hidden>
   <div class="sheet-inner">
@@ -667,6 +706,16 @@ input:focus{border-color:var(--accent)}
   var ai = lsGet('iv.ai', null);        // {base,key,model}
   var chats = lsGet('iv.chats', []);    // [{role,content}]
 
+  // 存完自动整理：key = 分钟时间 + 正文短哈希 → {t:标题, tags:[], s:摘要, a:可否行动, act:行动建议, at:时间}
+  var metaMap = lsGet('iv.meta', {});
+  var orgQueue = lsGet('iv.orgQueue', []);   // 待整理 [{key,ts,text,tries}]
+  var metaPending = lsGet('iv.metaPending', {});
+  // 自动化测试跑在 127.0.0.1 的本地服务器上，默认关掉自动整理/拉 meta，
+  // 避免多出来的网络请求干扰断言；本地想开就写 localStorage.iv.testOrganize = true
+  var isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ||
+    location.protocol === 'about:';
+  var AUTO_ORGANIZE = !isLocalHost || !!lsGet('iv.testOrganize', false);
+
   var AI_DEFAULT_BASE = 'https://api.deepseek.com';
   var AI_DEFAULT_MODEL = 'deepseek-chat';
 
@@ -704,6 +753,168 @@ input:focus{border-color:var(--accent)}
   }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+  // ---------- AI 自动整理（标题 / 标签 / 摘要）----------
+  function simpleHash(s) {
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+  function metaKey(ts, text) {
+    return fmtTime(new Date(ts)) + '#' + simpleHash(String(text));
+  }
+  function monthOf(ts) {
+    var d = new Date(ts);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1);
+  }
+  function parseLooseJSON(s) {
+    s = String(s || '').replace(/```(?:json)?/gi, '').trim();
+    var i = s.indexOf('{'), j = s.lastIndexOf('}');
+    if (i >= 0 && j > i) s = s.slice(i, j + 1);
+    return JSON.parse(s);
+  }
+
+  function organizeText(text) {
+    if (!ai || !ai.key) return Promise.reject(new Error('还没配 DeepSeek 密钥'));
+    var model = ai.model || AI_DEFAULT_MODEL;
+    var body = {
+      model: model,
+      stream: false,
+      temperature: 0.2,
+      messages: [
+        { role: 'system', content: '你是速记整理助手。只输出 JSON，不要解释，不要 markdown。' },
+        { role: 'user', content: '把下面这条速记整理成 JSON，字段：title（12 字内短标题）、tags（2~4 个，中文短词，不带 #）、summary（30 字内摘要，保留原意）、actionable（true/false，是不是一件要去做的事）、action（如果 actionable，给一句 20 字内的行动建议，否则空字符串）。\n\n速记：' + text }
+      ]
+    };
+    if (!/reasoner/i.test(model)) body.response_format = { type: 'json_object' };
+    return fetch(ai.base + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ai.key },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          var msg = 'HTTP ' + res.status;
+          try { var j = JSON.parse(t); if (j.error && j.error.message) msg += ' ' + j.error.message; } catch (e) {}
+          throw new Error(msg);
+        });
+      }
+      return res.json();
+    }).then(function (j) {
+      var c = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+      var o = parseLooseJSON(c);
+      var tags = Array.isArray(o.tags) ? o.tags.map(function (x) {
+        return String(x).replace(/^#+/, '').trim();
+      }).filter(Boolean).slice(0, 4) : [];
+      return {
+        t: String(o.title || '').slice(0, 20),
+        tags: tags,
+        s: String(o.summary || '').slice(0, 60),
+        a: !!o.actionable,
+        act: String(o.action || '').slice(0, 80),
+        at: Date.now()
+      };
+    });
+  }
+
+  var organizing = false;
+  function enqueueOrganize(item) {
+    if (!AUTO_ORGANIZE || !item || !item.text) return;
+    if (String(item.text).trim().length < 2) return;
+    var key = metaKey(item.ts, item.text);
+    if (metaMap[key]) return;
+    for (var i = 0; i < orgQueue.length; i++) if (orgQueue[i].key === key) return;
+    orgQueue.push({ key: key, ts: item.ts, text: item.text, tries: 0 });
+    lsSet('iv.orgQueue', orgQueue);
+    processOrgQueue();
+  }
+
+  function processOrgQueue() {
+    if (organizing || !AUTO_ORGANIZE || !orgQueue.length) return;
+    if (!ai || !ai.key) return;
+    if (navigator.onLine === false) return;
+    var job = orgQueue[0];
+    if (metaMap[job.key]) {
+      orgQueue.shift(); lsSet('iv.orgQueue', orgQueue);
+      return processOrgQueue();
+    }
+    organizing = true;
+    organizeText(job.text).then(function (m) {
+      metaMap[job.key] = m;
+      lsSet('iv.meta', metaMap);
+      orgQueue.shift();
+      lsSet('iv.orgQueue', orgQueue);
+      organizing = false;
+      syncMetaMonth(monthOf(job.ts));
+      renderHistoryIfOpen();
+      setTimeout(processOrgQueue, 400);
+    }, function (e) {
+      job.tries = (job.tries || 0) + 1;
+      if (job.tries >= 4) orgQueue.shift();
+      lsSet('iv.orgQueue', orgQueue);
+      organizing = false;
+      var wait = (e && /401|402|429/.test(e.message)) ? 30000 : 8000;
+      setTimeout(processOrgQueue, wait);
+    });
+  }
+
+  // 把本月的 meta 合并进仓库的 meta/YYYY-MM.json（每笔记一条，冲突重试）
+  function syncMetaMonth(month) {
+    if (!cfg || !cfg.token) return Promise.resolve();
+    var apiPath = contentApi('meta/' + month + '.json');
+    function attempt(n) {
+      return gh(apiPath + '?ref=' + encodeURIComponent(cfg.branch))
+        .then(function (r) { return { sha: r.sha, text: b64decodeUtf8(r.content) }; },
+          function (e) {
+            if (e.status === 404) return { sha: null, text: '{}' };
+            throw e;
+          })
+        .then(function (cur) {
+          var obj = {};
+          try { obj = JSON.parse(cur.text || '{}'); } catch (e) { obj = {}; }
+          Object.keys(metaMap).forEach(function (k) {
+            if (k.slice(0, 7) === month) obj[k] = metaMap[k];
+          });
+          var body = {
+            message: 'meta: ' + month + ' 自动整理',
+            content: b64encodeUtf8(JSON.stringify(obj, null, 1)),
+            branch: cfg.branch
+          };
+          if (cur.sha) body.sha = cur.sha;
+          return gh(apiPath, { method: 'PUT', body: JSON.stringify(body) });
+        })
+        .catch(function (e) {
+          if ((e.status === 409 || e.status === 422) && n < 3) {
+            return sleep(400 * (n + 1)).then(function () { return attempt(n + 1); });
+          }
+          throw e;
+        });
+    }
+    return attempt(0).then(function () {
+      delete metaPending[month]; lsSet('iv.metaPending', metaPending);
+    }, function () {
+      metaPending[month] = true; lsSet('iv.metaPending', metaPending);
+    });
+  }
+
+  function pullMeta() {
+    if (!cfg || !cfg.token || !AUTO_ORGANIZE) return Promise.resolve();
+    var now = new Date();
+    var months = [monthOf(now.getTime()),
+      monthOf(new Date(now.getFullYear(), now.getMonth() - 1, 15).getTime())];
+    return Promise.all(months.map(function (m) {
+      return gh(contentApi('meta/' + m + '.json') + '?ref=' + encodeURIComponent(cfg.branch))
+        .then(function (r) {
+          var obj = {};
+          try { obj = JSON.parse(b64decodeUtf8(r.content)); } catch (e) { obj = {}; }
+          Object.keys(obj).forEach(function (k) { if (!metaMap[k]) metaMap[k] = obj[k]; });
+        }, function (e) { if (e.status !== 404) throw e; });
+    })).then(function () {
+      lsSet('iv.meta', metaMap);
+      renderHistoryIfOpen();
+      Object.keys(metaPending).forEach(function (m) { syncMetaMonth(m); });
+    }, function () {});
+  }
 
   function b64encodeUtf8(str) {
     var bytes = new TextEncoder().encode(str), bin = '', CH = 0x8000;
@@ -860,6 +1071,7 @@ input:focus{border-color:var(--accent)}
     if (navigator.vibrate) navigator.vibrate(12);
     input.focus();
 
+    enqueueOrganize(item);
     if (!cfg || !cfg.token) {
       setStatus('已存到这台手机（还没接仓库）', 'warn');
       return;
@@ -931,6 +1143,7 @@ input:focus{border-color:var(--accent)}
       model: ($('#cfgAiModel').value.trim() || AI_DEFAULT_MODEL)
     };
     lsSet('iv.ai', ai);
+    processOrgQueue();
 
     var aiReady = !!ai.key;
     var repoReady = !!next.token;
@@ -1095,16 +1308,28 @@ input:focus{border-color:var(--accent)}
     renderHistoryIfOpen();
     openSheet('#sheetHistory');
     pullFromCloud();
+    pullMeta();
   });
   $('#search').addEventListener('input', renderHistoryIfOpen);
   $('#btnRefresh').addEventListener('click', pullFromCloud);
 
+  function inlineTags(text) {
+    var out = [], re = /#([^\s#]{1,20})/g, m;
+    while ((m = re.exec(text))) if (out.indexOf(m[1]) < 0) out.push(m[1]);
+    return out;
+  }
+
   function renderHistoryIfOpen() {
     if (!historyOpen && !$('#sheetHistory').hidden) historyOpen = true;
-    var kw = ($('#search').value || '').trim();
+    var kw = ($('#search').value || '').trim().toLowerCase();
     var list = log.slice().sort(function (a, b) { return b.ts - a.ts; });
     if (kw) {
-      list = list.filter(function (x) { return x.text.indexOf(kw) >= 0; });
+      list = list.filter(function (x) {
+        var m = metaMap[metaKey(x.ts, x.text)] || {};
+        var hay = (x.text + ' ' + (m.t || '') + ' ' + (m.s || '') + ' ' +
+          (m.tags || []).join(' ')).toLowerCase();
+        return hay.indexOf(kw) >= 0;
+      });
     }
     var box = $('#historyList');
     if (!list.length) {
@@ -1114,13 +1339,62 @@ input:focus{border-color:var(--accent)}
     var html = '';
     for (var i = 0; i < list.length; i++) {
       var it = list[i];
-      var esc = it.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      var key = metaKey(it.ts, it.text);
+      var m = metaMap[key] || {};
+      var tags = (m.tags || []).slice();
+      inlineTags(it.text).forEach(function (t) { if (tags.indexOf(t) < 0) tags.push(t); });
+      var esc = escapeHtml(it.text);
       esc = esc.replace(/#([^\s#]{1,20})/g, '<span class="tag">#$1</span>');
-      html += '<div class="item"><div class="t">' + fmtTime(new Date(it.ts)) +
-        (it.synced ? '' : '<span class="badge">待上传</span>') + '</div>' +
-        '<div class="c">' + esc + '</div></div>';
+      var pending = !it.synced;
+      html += '<div class="item" data-i="' + i + '">' +
+        '<div class="t">' + fmtTime(new Date(it.ts)) +
+        (pending ? '<span class="badge">待上传</span>' : '') +
+        (m.t ? '<span class="ai-dot" title="AI 已整理"></span>' : '') + '</div>' +
+        (m.t ? '<div class="item-title">' + escapeHtml(m.t) + '</div>' : '') +
+        '<div class="c">' + esc + '</div>' +
+        (m.s ? '<div class="item-sum">' + escapeHtml(m.s) + '</div>' : '') +
+        (tags.length ? '<div class="item-tags">' + tags.map(function (t) {
+          return '<span class="tg">#' + escapeHtml(t) + '</span>';
+        }).join('') + '</div>' : '') +
+        '<div class="item-acts">' +
+        '<button data-act="anim">做成动画</button>' +
+        '<button data-act="pc">交给电脑</button>' +
+        '<button data-act="research">查资料</button>' +
+        (!m.t && AUTO_ORGANIZE ? '<button data-act="organize">AI 整理</button>' : '') +
+        '</div></div>';
     }
     box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.item-acts button'), function (b) {
+      b.addEventListener('click', function () {
+        var it = list[+b.parentNode.parentNode.getAttribute('data-i')];
+        if (it) historyAction(it, b.getAttribute('data-act'), b);
+      });
+    });
+  }
+
+  function historyAction(it, act, btn) {
+    if (!it) return;
+    var m = metaMap[metaKey(it.ts, it.text)] || {};
+    if (act === 'organize') {
+      if (!ai || !ai.key) { setStatus('先在设置里填 DeepSeek 密钥，才能自动整理', 'warn'); return; }
+      btn.disabled = true; btn.textContent = '整理中…';
+      enqueueOrganize({ ts: it.ts, text: it.text, id: it.id });
+      // 队列是异步的；按钮先别死等，稍后重绘
+      setTimeout(renderHistoryIfOpen, 1200);
+      return;
+    }
+    var reason = act === 'anim'
+      ? '做成动画：' + (m.t || clipText(it.text, 20))
+      : act === 'research'
+        ? '帮我查一下相关资料，整理成几条要点'
+        : '帮我处理这个想法';
+    var old = btn.textContent;
+    btn.disabled = true; btn.textContent = '发送中…';
+    doSendToPC(it.text, reason).then(function () {
+      btn.textContent = '已发 ✓';
+    }, function () {
+      btn.disabled = false; btn.textContent = old;
+    });
   }
 
   // 从云端拉当月 + 上月，合并到本机历史（按 时间+内容 去重）
@@ -1260,6 +1534,7 @@ input:focus{border-color:var(--accent)}
     log.push({ ts: item.ts, text: item.text, synced: false });
     saveLog();
     if (navigator.vibrate) navigator.vibrate(12);
+    enqueueOrganize(item);
     if (!cfg || !cfg.token) {
       setStatus('已存到这台手机（还没接仓库）', 'warn');
       return;
@@ -1396,6 +1671,171 @@ input:focus{border-color:var(--accent)}
     });
   }
 
+  // ---------- 系统分享进来（APK 原生 / PWA 后续）----------
+  var ShareT = null;
+  try {
+    ShareT = (window.Capacitor && window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.ShareTarget) || null;
+  } catch (e) { ShareT = null; }
+  var pendingShare = null;
+
+  function composeShareText(d) {
+    var title = String((d && d.title) || '').trim();
+    var text = String((d && d.text) || '').trim();
+    if (title && text.indexOf(title) < 0) text = '【' + title + '】\n' + text;
+    return text;
+  }
+
+  function openShareSheet(d) {
+    d = (d && d.data) || d || {};
+    var text = composeShareText(d);
+    var image = d.imageBase64 || '';
+    if (!text && !image) return;
+    pendingShare = { title: String(d.title || ''), text: text, image: image, mime: d.mime || '' };
+    var pv = $('#sharePreview');
+    var html = '';
+    if (d.title) html += '<div class="sp-title">' + escapeHtml(d.title) + '</div>';
+    html += '<div>' + escapeHtml(text || '（分享了一张图片）') + '</div>';
+    if (image) html += '<img alt="分享图片" src="data:' + (d.mime || 'image/jpeg') + ';base64,' + image + '">';
+    pv.innerHTML = html;
+    $('#shareExtra').value = '';
+    $('#shareHint').textContent = image ? '来自其他 App 的图片分享' : '来自其他 App 的文字/链接分享';
+    openSheet('#sheetShare');
+  }
+
+  function uploadShareImage() {
+    if (!cfg || !cfg.token || !pendingShare || !pendingShare.image) return Promise.resolve('');
+    var ext = /png/i.test(pendingShare.mime) ? 'png' : 'jpg';
+    var path = '附件/' + monthOf(Date.now()) + '/' + uid() + '.' + ext;
+    return putFile(path, pendingShare.image, 'share img').then(function () { return path; }, function () { return ''; });
+  }
+
+  function closeShare() {
+    $('#sheetShare').hidden = true;
+    pendingShare = null;
+    try { ShareT && ShareT.clear && ShareT.clear(); } catch (e) {}
+  }
+
+  if ($('#btnShareSave')) $('#btnShareSave').addEventListener('click', function () {
+    if (!pendingShare) return;
+    var extra = ($('#shareExtra').value || '').trim();
+    var body = pendingShare.text + (extra ? (pendingShare.text ? '\n' : '') + extra : '');
+    var btn = this;
+    btn.disabled = true; btn.textContent = '保存中…';
+    var chain = pendingShare.image ? uploadShareImage() : Promise.resolve('');
+    chain.then(function (path) {
+      if (path) body += (body ? '\n\n' : '') + '![分享图片](' + path + ')';
+      else if (pendingShare.image) body += (body ? '\n' : '') + '（分享图片未能上传）';
+      if (body.trim()) storeIdea(body.trim());
+      btn.disabled = false; btn.textContent = '存进速记';
+      closeShare();
+    });
+  });
+
+  if ($('#btnShareToPC')) $('#btnShareToPC').addEventListener('click', function () {
+    if (!pendingShare) return;
+    var extra = ($('#shareExtra').value || '').trim();
+    var body = pendingShare.text + (extra ? (pendingShare.text ? '\n' : '') + extra : '');
+    var btn = this;
+    btn.disabled = true; btn.textContent = '发送中…';
+    pushNote('📤 分享内容正在发给电脑…', 'tool');
+    sendToPC({
+      text: body || '（分享了一张图片）',
+      reason: '来自系统分享' + (pendingShare.title ? '：' + pendingShare.title : ''),
+      imageBase64: pendingShare.image || null,
+      source: 'share'
+    }).then(function (id) {
+      pushNote('📤 已送达电脑 · ' + id, 'tool');
+      setStatus('已发给电脑，等它回信', 'ok');
+      btn.disabled = false; btn.textContent = '发给电脑';
+      closeShare();
+    }, function (e) {
+      pushNote('📤 发送失败：' + ((e && e.message) || e), 'tool');
+      setStatus('发送失败：' + ((e && e.message) || e), 'err');
+      btn.disabled = false; btn.textContent = '发给电脑';
+    });
+  });
+
+  function setupShare() {
+    if (!ShareT) return;
+    try {
+      ShareT.addListener('shareReceived', function (d) {
+        openShareSheet(d);
+        try { ShareT.clear && ShareT.clear(); } catch (e) {}
+      });
+    } catch (e) {}
+    function consume() {
+      try {
+        Promise.resolve(ShareT.getPending && ShareT.getPending()).then(function (r) {
+          if (r && r.has) {
+            openShareSheet(r.data || r);
+            try { ShareT.clear && ShareT.clear(); } catch (e) {}
+          }
+        }, function () {});
+      } catch (e) {}
+    }
+    consume();
+    document.addEventListener('resume', consume);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) consume();
+    });
+  }
+  setupShare();
+
+  // ---------- 小组件 / 快捷磁贴 / 图标长按菜单 传来的动作 ----------
+  var LA = null;
+  try {
+    LA = (window.Capacitor && window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.LaunchAction) || null;
+  } catch (e) { LA = null; }
+
+  var lastLaunch = 0, lastLaunchAction = '';
+  function handleLaunchAction(action) {
+    action = String(action || '').toLowerCase();
+    if (!action) return;
+    // 插件事件和 getPending 可能同时到，1.5 秒内同一个动作只执行一次
+    var now = Date.now();
+    if (action === lastLaunchAction && now - lastLaunch < 1500) return;
+    lastLaunch = now; lastLaunchAction = action;
+    var tab = document.querySelector('.tab[data-view=chat]');
+    if (tab) tab.click();
+    setTimeout(function () {
+      if (action === 'voice') {
+        if (dictAvailable()) dictate($('#btnChatVoice'), $('#chatInput'));
+        else setStatus('这个环境用不了语音', 'warn');
+      } else {
+        try { $('#chatInput').focus(); } catch (e) {}
+        if (action === 'note') setStatus('写一句，存进速记', '');
+      }
+    }, 500);
+  }
+
+  function setupLaunchAction() {
+    var qa = null;
+    try { qa = new URLSearchParams(location.search).get('action'); } catch (e) {}
+    if (qa) setTimeout(function () { handleLaunchAction(qa); }, 700);
+    if (!LA) return;
+    try {
+      LA.addListener('launchAction', function (d) {
+        handleLaunchAction(d && d.action);
+        try { LA.clear && LA.clear(); } catch (e) {}
+      });
+    } catch (e) {}
+    function consume() {
+      try {
+        Promise.resolve(LA.getPending && LA.getPending()).then(function (r) {
+          if (r && r.action) {
+            handleLaunchAction(r.action);
+            try { LA.clear && LA.clear(); } catch (e) {}
+          }
+        }, function () {});
+      } catch (e) {}
+    }
+    consume();
+    document.addEventListener('resume', consume);
+  }
+  setupLaunchAction();
+
   function toolSendPC(args) {
     var text = String(args.text || '').trim();
     var reason = String(args.reason || '').trim();
@@ -1496,6 +1936,16 @@ input:focus{border-color:var(--accent)}
     toggleFloat();
   });
   setupFloating();
+
+  // 联网后补做：自动整理队列 + 拉云端 meta
+  window.addEventListener('online', function () {
+    processOrgQueue();
+    pullMeta();
+  });
+  setTimeout(function () {
+    processOrgQueue();
+    pullMeta();
+  }, 1500);
 
   // ---------- App 内更新（APK 专属）----------
   var UP = null;

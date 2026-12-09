@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="voice"
+        android:enabled="true"
+        android:icon="@drawable/ic_mic_accent"
+        android:shortcutShortLabel="@string/sc_voice"
+        android:shortcutLongLabel="@string/sc_voice_long"
+        android:shortcutDisabledMessage="@string/sc_disabled">
+        <intent
+            android:action="com.buggood2318.ideavault.ACTION_VOICE"
+            android:targetPackage="com.buggood2318.ideavault"
+            android:targetClass="com.buggood2318.ideavault.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="note"
+        android:enabled="true"
+        android:icon="@drawable/ic_edit_accent"
+        android:shortcutShortLabel="@string/sc_note"
+        android:shortcutLongLabel="@string/sc_note_long"
+        android:shortcutDisabledMessage="@string/sc_disabled">
+        <intent
+            android:action="com.buggood2318.ideavault.ACTION_NOTE"
+            android:targetPackage="com.buggood2318.ideavault"
+            android:targetClass="com.buggood2318.ideavault.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="chat"
+        android:enabled="true"
+        android:icon="@drawable/ic_chat_accent"
+        android:shortcutShortLabel="@string/sc_chat"
+        android:shortcutLongLabel="@string/sc_chat_long"
+        android:shortcutDisabledMessage="@string/sc_disabled">
+        <intent
+            android:action="com.buggood2318.ideavault.ACTION_CHAT"
+            android:targetPackage="com.buggood2318.ideavault"
+            android:targetClass="com.buggood2318.ideavault.MainActivity" />
+    </shortcut>
+</shortcuts>
