@@ -61,7 +61,7 @@ header .spacer{flex:1}
 .icon-btn:active{transform:scale(.96)}
 
 /* 顶部快捷栏：图标 + 文字，比纯文字更容易认 */
-.qbar{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 16px 10px}
+.qbar{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:0 12px 10px}
 .q-btn{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
   height:50px;border-radius:14px;border:1px solid var(--line);
@@ -292,6 +292,38 @@ input:focus{border-color:var(--accent)}
 .file-meta{color:var(--muted);font-size:12px;margin-top:4px}
 .file-cap{font-size:13px;margin-top:6px}
 .file-dl{margin-top:10px}
+
+/* ---------- 项目模式 ---------- */
+.q-btn{font-size:11px;height:48px}
+#btnProject{font-size:10.5px}
+.proj-inner{max-height:88vh;min-height:72vh;display:flex;flex-direction:column;overflow:hidden}
+.proj-view{flex:1;display:flex;flex-direction:column;min-height:0;overflow:auto}
+.proj-view[hidden]{display:none !important}
+.proj-card{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:14px;margin:0 0 10px;box-shadow:var(--shadow-sm);font-family:inherit;color:var(--text);cursor:pointer}
+.proj-card:active{transform:scale(.98)}
+.proj-card-ico{width:42px;height:42px;border-radius:12px;background:var(--accent-weak);display:flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 auto}
+.proj-card-ico.sup{background:#eef2ff}
+.proj-card-main{flex:1;min-width:0}
+.proj-card-title{font-weight:700;font-size:15px}
+.proj-card-sub{font-size:12px;color:var(--muted);margin-top:2px}
+.proj-card-arrow{font-size:22px;color:var(--muted)}
+.proj-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#9aa4b2;margin-left:5px;vertical-align:1px}
+.proj-dot.on{background:#2e7d5b}
+.proj-crumb{font-size:12px;color:var(--muted);margin:0 0 10px}
+.proj-empty{color:var(--muted);text-align:center;padding:34px 10px;font-size:13px;line-height:1.7}
+.proj-chat-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.proj-chat-title{flex:1;min-width:0;display:flex;flex-direction:column}
+.proj-chat-title b{font-size:15px}
+.proj-chat-title span{font-size:11px;color:var(--muted)}
+.proj-log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:6px 2px 10px;min-height:160px}
+.proj-msg{max-width:84%;padding:10px 13px;border-radius:14px;font-size:13.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.proj-msg.me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.proj-msg.sup{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px;box-shadow:var(--shadow-sm)}
+.proj-msg.sys{align-self:center;background:var(--card);border:1px dashed var(--line);color:var(--muted);font-size:12px;padding:6px 12px;max-width:92%}
+.proj-who{font-size:11px;font-weight:700;color:var(--accent);margin-bottom:4px}
+.proj-compose{display:flex;gap:8px;align-items:flex-end;padding-top:8px;border-top:1px solid var(--line-soft)}
+.proj-compose textarea{flex:1;min-height:44px;max-height:120px;resize:none}
+.proj-compose .icon-btn{height:44px;padding:0 14px}
 </style>
 </head>
 <body>
@@ -324,6 +356,14 @@ input:focus{border-color:var(--accent)}
       <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path>
     </svg>
     文件
+  </button>
+  <button class="q-btn" id="btnProject" aria-label="项目模式">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 20V8.5L12 4l8 4.5V20"></path>
+      <path d="M9 20v-5h6v5"></path>
+      <path d="M9 10h6"></path>
+    </svg>
+    项目模式
   </button>
   <button class="q-btn" id="btnSettings" aria-label="设置">
     <svg viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -512,6 +552,29 @@ input:focus{border-color:var(--accent)}
   </div>
 </div>
 
+<!-- 项目模式 -->
+<div class="sheet" id="sheetProject" hidden>
+  <div class="sheet-inner proj-inner">
+    <h2>项目模式<span class="spacer"></span>
+      <button class="icon-btn" id="projNotifyBtn" title="后台主管回复通知">后台通知</button>
+      <button class="icon-btn" data-close>关闭</button>
+    </h2>
+    <div id="projHosts" class="proj-view"></div>
+    <div id="projSups" class="proj-view" hidden></div>
+    <div id="projChat" class="proj-view" hidden>
+      <div class="proj-chat-head">
+        <button class="icon-btn" id="projBackSups">← 返回</button>
+        <div class="proj-chat-title"><b id="projChatTitle">主管</b><span id="projChatSub"></span></div>
+      </div>
+      <div id="projLog" class="proj-log"></div>
+      <div class="proj-compose">
+        <textarea id="projInput" rows="2" placeholder="给主管发指令…（每条会生成一个任务）"></textarea>
+        <button class="icon-btn" id="projSend">发送</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 (function () {
   'use strict';
@@ -696,6 +759,7 @@ input:focus{border-color:var(--accent)}
       if (p.ai && (!ai || !ai.key)) { ai = p.ai; lsSet('iv.ai', ai); }
       renderStatus();
       renderChat();   // 刚填上密钥时，聊天区那句「还没配 AI 密钥」要跟着消失
+      if (typeof initProjNotify === 'function') setTimeout(initProjNotify, 600);
       if (cfg && cfg.token) syncQueue().then(renderStatus, function () {});
     }).catch(function () { /* 没有预置文件就按原来的手工设置走 */ });
   }
@@ -2742,10 +2806,348 @@ input:focus{border-color:var(--accent)}
   $('#btnVoiceRefresh').addEventListener('click', loadVoices);
   initVoice();
 
+  // ---------- 项目模式（手机 → 主机 → 主管） ----------
+  var PROJ_DEFAULT_HOST = {
+    id: 'DESKTOP-ONIIKC6', name: '小严的电脑', online: true,
+    supervisors: [
+      { key: '游戏主管', name: '游戏主管', desc: '→ 倍增之拳' },
+      { key: 'AI视频制作主管', name: 'AI视频制作主管', desc: '→ 动画 · 德系口腔' }
+    ]
+  };
+  var proj = { host: null, sup: null, view: 'hosts' };
+  var projChats = lsGet('iv.projChats', {});
+  var projNotifyOn = lsGet('iv.projNotify', false);
+  var projPollTimer = null;
+
+  function projPlugin() {
+    try {
+      return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ProjectMode) || null;
+    } catch (e) { return null; }
+  }
+  function projChatList(name) {
+    if (!projChats[name]) projChats[name] = [];
+    return projChats[name];
+  }
+  function saveProjChats() { lsSet('iv.projChats', projChats); }
+
+  function projShow(view) {
+    proj.view = view;
+    var a = $('#projHosts'), b = $('#projSups'), c = $('#projChat');
+    if (a) a.hidden = view !== 'hosts';
+    if (b) b.hidden = view !== 'sups';
+    if (c) c.hidden = view !== 'chat';
+    if (view !== 'chat') stopProjPoll();
+  }
+
+  function projOpen() {
+    if (!cfg || !cfg.token) {
+      setStatus('先在设置里填 GitHub 令牌', 'err');
+      openSheet('#sheetSettings');
+      return;
+    }
+    openSheet('#sheetProject');
+    projShow('hosts');
+    loadProjHosts();
+    maybeStartProjNotify(true);
+    updateProjNotifyBtn();
+  }
+
+  function loadProjHosts() {
+    var box = $('#projHosts');
+    if (box) box.innerHTML = '<div class="proj-empty">正在读取主机…</div>';
+    gh(contentApi('proj_hosts.json') + '?ref=' + encodeURIComponent(cfg.branch))
+      .then(function (r) {
+        var d = {};
+        try { d = JSON.parse(b64decodeUtf8(r.content)); } catch (e) {}
+        var hosts = (d && d.hosts && d.hosts.length) ? d.hosts : [PROJ_DEFAULT_HOST];
+        renderProjHosts(hosts);
+      }, function () { renderProjHosts([PROJ_DEFAULT_HOST]); });
+  }
+
+  function renderProjHosts(hosts) {
+    var box = $('#projHosts');
+    if (!box) return;
+    box.innerHTML = '<div class="proj-crumb">选择主机</div>' + hosts.map(function (h, i) {
+      var n = (h.supervisors || []).length;
+      return '<button class="proj-card" data-host="' + i + '">' +
+        '<div class="proj-card-ico">🖥️</div>' +
+        '<div class="proj-card-main"><div class="proj-card-title">' + escapeHtml(h.name || h.id) +
+        '<span class="proj-dot' + (h.online ? ' on' : '') + '"></span></div>' +
+        '<div class="proj-card-sub">' + escapeHtml(h.id || '') + ' · ' + n + ' 位主管</div></div>' +
+        '<div class="proj-card-arrow">›</div></button>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.proj-card'), function (btn) {
+      btn.addEventListener('click', function () {
+        proj.host = hosts[+btn.getAttribute('data-host')];
+        renderProjSups(proj.host);
+        projShow('sups');
+      });
+    });
+  }
+
+  function renderProjSups(host) {
+    var box = $('#projSups');
+    if (!box) return;
+    var sups = host.supervisors || [];
+    box.innerHTML = '<div class="proj-crumb">' + escapeHtml(host.name || host.id) + ' 的主管</div>' +
+      sups.map(function (s, i) {
+        return '<button class="proj-card" data-sup="' + i + '">' +
+          '<div class="proj-card-ico sup">🎯</div>' +
+          '<div class="proj-card-main"><div class="proj-card-title">' + escapeHtml(s.name || s.key) + '</div>' +
+          '<div class="proj-card-sub">' + escapeHtml(s.desc || '') + '</div></div>' +
+          '<div class="proj-card-arrow">›</div></button>';
+      }).join('') +
+      '<button class="icon-btn" id="projBackHosts" style="align-self:flex-start">← 换主机</button>';
+    Array.prototype.forEach.call(box.querySelectorAll('.proj-card'), function (btn) {
+      btn.addEventListener('click', function () {
+        var s = sups[+btn.getAttribute('data-sup')];
+        openProjChat(s.key, s.name, host);
+      });
+    });
+    var bk = $('#projBackHosts');
+    if (bk) bk.onclick = function () { projShow('hosts'); };
+  }
+
+  function openProjChat(key, name, host) {
+    proj.sup = { key: key, name: name || key };
+    proj.host = host || proj.host || PROJ_DEFAULT_HOST;
+    var t = $('#projChatTitle'), sub = $('#projChatSub');
+    if (t) t.textContent = name || key;
+    if (sub) sub.textContent = (proj.host.name || proj.host.id || '主机') + ' · 项目模式';
+    var inp = $('#projInput'); if (inp) inp.value = '';
+    renderProjChat();
+    projShow('chat');
+    resumeProjPending();
+    startProjPoll();
+    maybeStartProjNotify(true);
+  }
+
+  function renderProjChat() {
+    var box = $('#projLog');
+    if (!box || !proj.sup) return;
+    var rows = projChatList(proj.sup.key);
+    if (!rows.length) {
+      box.innerHTML = '<div class="proj-empty">给「' + escapeHtml(proj.sup.name) +
+        '」发第一条指令吧。<br>每条消息会在电脑上生成一个任务，主管回复后这里会出现结果。</div>';
+      return;
+    }
+    box.innerHTML = rows.map(function (m) {
+      if (m.role === 'sys') return '<div class="proj-msg sys">' + escapeHtml(m.text) + '</div>';
+      return '<div class="proj-msg ' + (m.role === 'user' ? 'me' : 'sup') + '">' +
+        (m.role === 'sup' ? '<div class="proj-who">' + escapeHtml(m.who || proj.sup.name) + '</div>' : '') +
+        escapeHtml(m.text) + '</div>';
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function projTaskId() {
+    var d = new Date();
+    return 'pt-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' +
+      pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '-' +
+      Math.random().toString(36).slice(2, 6);
+  }
+
+  function sendProj() {
+    if (!proj.sup) return;
+    var el = $('#projInput');
+    var text = (el && el.value || '').trim();
+    if (!text) { setStatus('先写点内容', 'warn'); return; }
+    if (!cfg || !cfg.token) { setStatus('还没接仓库，发不出去', 'err'); return; }
+    var btn = $('#projSend'); if (btn) btn.disabled = true;
+    var id = projTaskId();
+    var now = new Date();
+    var host = proj.host || PROJ_DEFAULT_HOST;
+    var meta = {
+      id: id, type: 'project', supervisor: proj.sup.key, supervisor_name: proj.sup.name,
+      host: host.id || '', host_name: host.name || '', time: fmtTime(now),
+      ts: now.getTime(), source: 'project'
+    };
+    var rows = projChatList(proj.sup.key);
+    rows.push({ role: 'user', text: text, time: fmtTime(now), taskId: id });
+    rows.push({ role: 'sys', text: '已发给主管，排队中…', taskId: id, status: 'queued' });
+    if (rows.length > 200) rows = rows.slice(-200);
+    projChats[proj.sup.key] = rows;
+    saveProjChats();
+    renderProjChat();
+    if (el) el.value = '';
+    putFile('proj_inbox/' + id + '/note.md', b64encodeUtf8(text), 'proj ' + id)
+      .then(function () {
+        return putFile('proj_inbox/' + id + '/meta.json',
+          b64encodeUtf8(JSON.stringify(meta, null, 2)), 'proj meta ' + id);
+      })
+      .then(function () {
+        if (btn) btn.disabled = false;
+        setStatus('已发给 ' + proj.sup.name + '，等主管回复', 'ok');
+        startProjPoll();
+        maybeStartProjNotify(true);
+        setTimeout(function () { pollProjTask(id); }, 1500);
+      })
+      .catch(function (e) {
+        if (btn) btn.disabled = false;
+        var rs = projChatList(proj.sup.key);
+        rs.push({ role: 'sys', text: '发送失败：' + ((e && e.message) || e), taskId: id, status: 'failed' });
+        saveProjChats(); renderProjChat();
+      });
+  }
+
+  function updateProjTask(taskId, status, reply, error) {
+    Object.keys(projChats).forEach(function (key) {
+      var rows = projChats[key] || [];
+      var changed = false;
+      for (var i = 0; i < rows.length; i++) {
+        var m = rows[i];
+        if (m.taskId !== taskId) continue;
+        if (m.role === 'sys') {
+          if (status === 'running') m.text = '主管处理中…';
+          if (status === 'failed') { m.text = '主管处理失败：' + (error || '未知错误'); m.status = 'failed'; }
+          if (status === 'done') { m.text = '主管已回复'; m.status = 'done'; }
+          changed = true;
+        }
+      }
+      if (status === 'done' && reply) {
+        var has = rows.some(function (x) { return x.role === 'sup' && x.taskId === taskId; });
+        if (!has) { rows.push({ role: 'sup', text: reply, taskId: taskId, status: 'done', who: key, time: fmtTime(new Date()) }); changed = true; }
+      }
+      if (changed) projChats[key] = rows.slice(-200);
+    });
+    saveProjChats();
+    if (proj.sup) renderProjChat();
+  }
+
+  function pollProjTask(taskId) {
+    if (!cfg || !cfg.token) return Promise.resolve(false);
+    return gh(contentApi('proj_outbox/' + taskId + '.json') + '?ref=' + encodeURIComponent(cfg.branch))
+      .then(function (r) {
+        var d = {};
+        try { d = JSON.parse(b64decodeUtf8(r.content)); } catch (e) { return false; }
+        if (d.status === 'done' && d.reply) { updateProjTask(taskId, 'done', d.reply, ''); return true; }
+        if (d.status === 'failed') { updateProjTask(taskId, 'failed', '', d.error || '处理失败'); return true; }
+        if (d.status === 'running') { updateProjTask(taskId, 'running', '', ''); }
+        return false;
+      }, function () { return false; });
+  }
+
+  function resumeProjPending() {
+    if (!proj.sup) return;
+    projChatList(proj.sup.key).forEach(function (m) {
+      if (m.role === 'sys' && m.taskId && m.status !== 'done' && m.status !== 'failed') pollProjTask(m.taskId);
+    });
+  }
+
+  function startProjPoll() {
+    if (projPollTimer) return;
+    projPollTimer = setInterval(function () {
+      var sheet = $('#sheetProject');
+      if (document.hidden || !sheet || sheet.hidden || proj.view !== 'chat' || !proj.sup) return;
+      projChatList(proj.sup.key).forEach(function (m) {
+        if (m.role === 'sys' && m.taskId && m.status !== 'done' && m.status !== 'failed') pollProjTask(m.taskId);
+      });
+    }, 6000);
+  }
+  function stopProjPoll() { if (projPollTimer) { clearInterval(projPollTimer); projPollTimer = null; } }
+
+  function updateProjNotifyBtn() {
+    var b = $('#projNotifyBtn');
+    if (!b) return;
+    if (!projPlugin()) { b.textContent = '后台通知(仅APK)'; return; }
+    b.textContent = '后台通知：' + (projNotifyOn ? '开' : '关');
+  }
+  function maybeStartProjNotify(resetSince) {
+    var P = projPlugin();
+    if (!P) return;
+    if (!cfg || !cfg.token) return;
+    var since = lsGet('iv.projNotifySince', 0);
+    if (resetSince && !projNotifyOn) { since = Date.now(); lsSet('iv.projNotifySince', since); }
+    projNotifyOn = true;
+    lsSet('iv.projNotify', true);
+    try {
+      Promise.resolve(P.start({ owner: cfg.owner, repo: cfg.repo, branch: cfg.branch,
+        token: cfg.token, since: String(since) })).then(function () {}, function () {});
+    } catch (e) {}
+    updateProjNotifyBtn();
+  }
+  function initProjNotify() {
+    if (!projNotifyOn) { updateProjNotifyBtn(); return; }
+    maybeStartProjNotify(false);
+  }
+  function toggleProjNotify() {
+    var P = projPlugin();
+    if (!P) { setStatus('后台通知只有 APK 支持', 'warn'); return; }
+    if (projNotifyOn) {
+      projNotifyOn = false; lsSet('iv.projNotify', false);
+      try { Promise.resolve(P.stop()).then(function () {}, function () {}); } catch (e) {}
+    } else {
+      maybeStartProjNotify(true);
+    }
+    updateProjNotifyBtn();
+  }
+
+  function handleProjectTap(d) {
+    if (!d || !d.supervisor) return;
+    if (!cfg || !cfg.token) return;
+    openSheet('#sheetProject');
+    projShow('hosts');
+    var done = false;
+    function go(hosts) {
+      if (done) return; done = true;
+      for (var i = 0; i < hosts.length; i++) {
+        var h = hosts[i];
+        var sups = h.supervisors || [];
+        for (var j = 0; j < sups.length; j++) {
+          if (sups[j].key === d.supervisor) { openProjChat(sups[j].key, sups[j].name, h); return; }
+        }
+      }
+      var h0 = PROJ_DEFAULT_HOST;
+      var s0 = (h0.supervisors || []).filter(function (s) { return s.key === d.supervisor; })[0];
+      if (s0) openProjChat(s0.key, s0.name, h0);
+    }
+    gh(contentApi('proj_hosts.json') + '?ref=' + encodeURIComponent(cfg.branch))
+      .then(function (r) {
+        var dd = {};
+        try { dd = JSON.parse(b64decodeUtf8(r.content)); } catch (e) {}
+        go((dd && dd.hosts && dd.hosts.length) ? dd.hosts : [PROJ_DEFAULT_HOST]);
+      }, function () { go([PROJ_DEFAULT_HOST]); });
+  }
+
+  function setupProjectTap() {
+    var LA = null;
+    try { LA = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LaunchAction) || null; } catch (e) {}
+    if (!LA) return;
+    try {
+      LA.addListener('projectTap', function (d) { handleProjectTap(d); });
+    } catch (e) {}
+    try {
+      Promise.resolve(LA.getPendingProject && LA.getPendingProject()).then(function (r) {
+        if (r && r.supervisor) { handleProjectTap(r); if (LA.clearProject) LA.clearProject(); }
+      }, function () {});
+    } catch (e) {}
+  }
+
+  function setupProjectMode() {
+    var bp = $('#btnProject');
+    if (bp) bp.addEventListener('click', projOpen);
+    var send = $('#projSend');
+    if (send) send.addEventListener('click', sendProj);
+    var inp = $('#projInput');
+    if (inp) inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendProj(); }
+    });
+    var back = $('#projBackSups');
+    if (back) back.addEventListener('click', function () {
+      if (proj.host) { renderProjSups(proj.host); projShow('sups'); }
+    });
+    var nb = $('#projNotifyBtn');
+    if (nb) nb.addEventListener('click', toggleProjNotify);
+    setupProjectTap();
+    updateProjNotifyBtn();
+    setTimeout(initProjNotify, 2600);
+  }
+
   // ---------- 启动 ----------
   renderStatus();
   renderVoices();
   renderChat();
+  setupProjectMode();
   applyPreconf();          // 私人版 APK 会带 preconf.json，自动把密钥/令牌填好
   if (cfg && cfg.token) syncQueue().then(renderStatus, function () {});
   // 启动后把当月/上月速记拉下来，对话里的 AI 才查得到（不影响手动操作）

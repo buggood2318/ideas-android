@@ -24,9 +24,13 @@ public class LaunchActionPlugin extends Plugin {
     public static final String ACTION_VOICE = "com.buggood2318.ideavault.ACTION_VOICE";
     public static final String ACTION_NOTE = "com.buggood2318.ideavault.ACTION_NOTE";
     public static final String ACTION_CHAT = "com.buggood2318.ideavault.ACTION_CHAT";
+    public static final String EXTRA_PROJECT_SUPERVISOR = "iv_proj_supervisor";
+    public static final String EXTRA_PROJECT_TASK = "iv_proj_task";
 
     private static LaunchActionPlugin instance = null;
     private static String pending = null;
+    private static String pendingProjectSup = null;
+    private static String pendingProjectTask = null;
 
     @Override
     public void load() {
@@ -55,9 +59,39 @@ public class LaunchActionPlugin extends Plugin {
         call.resolve();
     }
 
+    private static synchronized void setPendingProject(String sup, String task) {
+        pendingProjectSup = sup;
+        pendingProjectTask = task;
+        if (instance != null) {
+            JSObject d = new JSObject();
+            d.put("supervisor", sup);
+            d.put("task", task == null ? "" : task);
+            instance.notifyListeners("projectTap", d, true);
+        }
+    }
+
+    @PluginMethod
+    public void getPendingProject(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("supervisor", pendingProjectSup);
+        r.put("task", pendingProjectTask);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void clearProject(PluginCall call) {
+        pendingProjectSup = null;
+        pendingProjectTask = null;
+        call.resolve();
+    }
+
     /** 由 MainActivity 调用（onCreate / onNewIntent） */
     public static void handleIntent(Context ctx, Intent intent) {
         if (intent == null) return;
+        String ps = intent.getStringExtra(EXTRA_PROJECT_SUPERVISOR);
+        if (ps != null && ps.length() > 0) {
+            setPendingProject(ps, intent.getStringExtra(EXTRA_PROJECT_TASK));
+        }
         String action = intent.getStringExtra(EXTRA_ACTION);
         if (action == null) {
             String a = intent.getAction();

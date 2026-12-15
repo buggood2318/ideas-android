@@ -78,6 +78,16 @@
                 android:value="floating assistant overlay for quick notes and screenshots" />
         </service>
 
+        <!-- 项目模式：主管回复后台通知（前台服务） -->
+        <service
+            android:name=".ProjectNotifyService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="project mode supervisor reply notifications" />
+        </service>
+
         <!-- 静默截屏（无障碍，需用户手动开启一次） -->
         <service
             android:name=".ShotAccessibilityService"

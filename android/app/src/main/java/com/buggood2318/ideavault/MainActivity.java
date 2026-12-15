@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FileBoxPlugin.class);
         registerPlugin(ShareTargetPlugin.class);
         registerPlugin(LaunchActionPlugin.class);
+        registerPlugin(ProjectModePlugin.class);
         super.onCreate(savedInstanceState);
 
         consumeIntent(getIntent());
@@ -48,5 +49,7 @@ public class MainActivity extends BridgeActivity {
         intent.removeExtra(Intent.EXTRA_SUBJECT);
         intent.removeExtra(Intent.EXTRA_TITLE);
         intent.removeExtra(LaunchActionPlugin.EXTRA_ACTION);
+        intent.removeExtra(LaunchActionPlugin.EXTRA_PROJECT_SUPERVISOR);
+        intent.removeExtra(LaunchActionPlugin.EXTRA_PROJECT_TASK);
     }
 }
