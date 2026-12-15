@@ -2810,8 +2810,16 @@ input:focus{border-color:var(--accent)}
   var PROJ_DEFAULT_HOST = {
     id: 'DESKTOP-ONIIKC6', name: '小严的电脑', online: true,
     supervisors: [
-      { key: '游戏主管', name: '游戏主管', desc: '→ 倍增之拳' },
-      { key: 'AI视频制作主管', name: 'AI视频制作主管', desc: '→ 动画 · 德系口腔' }
+      { key: '游戏主管', name: '游戏主管', desc: '→ 倍增之拳 / 规划组 / 模型组',
+        workers: [
+          { key: '倍增之拳', name: '倍增之拳', desc: '玩法/集成/测试' },
+          { key: '规划组', name: '规划组', desc: '城市/地图设计' },
+          { key: '模型组', name: '模型组', desc: '建模/资产' }
+        ] },
+      { key: 'AI视频制作主管', name: 'AI视频制作主管', desc: '→ 动画 · 德系口腔',
+        workers: [
+          { key: '动画', name: '动画 · 德系口腔', desc: '动画成片/曝光/重制' }
+        ] }
     ]
   };
   var proj = { host: null, sup: null, view: 'hosts' };
@@ -2889,19 +2897,46 @@ input:focus{border-color:var(--accent)}
     var box = $('#projSups');
     if (!box) return;
     var sups = host.supervisors || [];
-    box.innerHTML = '<div class="proj-crumb">' + escapeHtml(host.name || host.id) + ' 的主管</div>' +
-      sups.map(function (s, i) {
-        return '<button class="proj-card" data-sup="' + i + '">' +
-          '<div class="proj-card-ico sup">🎯</div>' +
-          '<div class="proj-card-main"><div class="proj-card-title">' + escapeHtml(s.name || s.key) + '</div>' +
-          '<div class="proj-card-sub">' + escapeHtml(s.desc || '') + '</div></div>' +
-          '<div class="proj-card-arrow">›</div></button>';
-      }).join('') +
-      '<button class="icon-btn" id="projBackHosts" style="align-self:flex-start">← 换主机</button>';
-    Array.prototype.forEach.call(box.querySelectorAll('.proj-card'), function (btn) {
+    var html = '<div class="proj-crumb">' + escapeHtml(host.name || host.id) + ' 的主管</div>';
+    sups.forEach(function (s, i) {
+      var ws = s.workers || [];
+      html += '<div class="proj-sup-block">' +
+        '<button class="proj-card" data-sup="' + i + '">' +
+        '<div class="proj-card-ico sup">🎯</div>' +
+        '<div class="proj-card-main"><div class="proj-card-title">' + escapeHtml(s.name || s.key) + '</div>' +
+        '<div class="proj-card-sub">' + escapeHtml(s.desc || '') + '</div></div>' +
+        '<div class="proj-card-arrow">›</div></button>';
+      if (ws.length) {
+        html += '<button class="proj-workers-toggle" data-toggle="' + i + '">▸ 员工 ' + ws.length + ' 人</button>' +
+          '<div class="proj-workers" data-workers="' + i + '" hidden>' +
+          ws.map(function (w) {
+            return '<div class="proj-worker"><span class="pw-name">' + escapeHtml(w.name || w.key) +
+              '</span><span class="pw-desc">' + escapeHtml(w.desc || '') + '</span></div>';
+          }).join('') + '</div>';
+      }
+      html += '</div>';
+    });
+    html += '<button class="icon-btn" id="projBackHosts" style="align-self:flex-start">← 换主机</button>';
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.proj-card[data-sup]'), function (btn) {
       btn.addEventListener('click', function () {
         var s = sups[+btn.getAttribute('data-sup')];
         openProjChat(s.key, s.name, host);
+      });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.proj-workers-toggle'), function (btn) {
+      btn.addEventListener('click', function () {
+        var i = btn.getAttribute('data-toggle');
+        var list = box.querySelector('.proj-workers[data-workers="' + i + '"]');
+        if (!list) return;
+        list.hidden = !list.hidden;
+        var n = list.querySelectorAll('.proj-worker').length;
+        btn.textContent = (list.hidden ? '▸ 员工 ' : '▾ 收起员工 ') + n + ' 人';
+      });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.proj-worker'), function (el) {
+      el.addEventListener('click', function () {
+        setStatus('员工由主管派活，请在主管对话里下指令', 'warn');
       });
     });
     var bk = $('#projBackHosts');
