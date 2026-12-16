@@ -1672,34 +1672,81 @@ input:focus{border-color:var(--accent)}
   }
 
   // 拉电脑的回信（outbox/*.md），新的插进对话
+  // 防串/防重：ack-*.md 是「已收到」回执，不算回信；同一时间只拉一次（单飞）；
+  // 已插过的不再插（文件名 + 内容双去重）；按文件名里的时间从旧到新插入，避免乱序。
   var pcSeen = lsGet('iv.pcSeen', []);
+  var pcPulling = null;
+  function pcLetterTime(name) {
+    var m = String(name || '').match(/(\d{8})-(\d{6})/);
+    return m ? m[1] + m[2] : '';
+  }
+  function pcHasLetter(id, content) {
+    for (var i = 0; i < chats.length; i++) {
+      var m = chats[i];
+      if (!m || m.source !== 'pc') continue;
+      if (id && m.pcId === id) return true;
+      if (content && m.content === content) return true;
+    }
+    return false;
+  }
+  // 清理旧版并发拉取留下的重复「电脑来信」：同一条只留最早一份
+  function dedupePcChats() {
+    var seen = {}, out = [];
+    for (var i = 0; i < chats.length; i++) {
+      var m = chats[i];
+      if (m && m.source === 'pc') {
+        var key = m.pcId || m.content;
+        if (seen[key]) continue;
+        seen[key] = 1;
+      }
+      out.push(m);
+    }
+    if (out.length !== chats.length) { chats = out; saveChats(); return true; }
+    return false;
+  }
   function pullReplies() {
     if (!cfg || !cfg.token) return Promise.resolve(0);
-    return gh(contentApi('outbox') + '?ref=' + encodeURIComponent(cfg.branch))
+    if (pcPulling) return pcPulling;
+    pcPulling = gh(contentApi('outbox') + '?ref=' + encodeURIComponent(cfg.branch))
       .then(function (list) {
         if (!Array.isArray(list)) return 0;
-        var files = list.filter(function (x) { return /\.md$/i.test(x.name); });
+        var files = list.filter(function (x) {
+          return /\.md$/i.test(x.name) && !/^ack-/i.test(x.name);
+        });
+        files.sort(function (a, b) {
+          var ta = pcLetterTime(a.name), tb = pcLetterTime(b.name);
+          if (ta !== tb) return ta < tb ? -1 : 1;
+          return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+        });
         var added = 0, chain = Promise.resolve();
         files.forEach(function (f) {
-          if (pcSeen.indexOf(f.name) >= 0) return;
           chain = chain.then(function () {
+            if (pcSeen.indexOf(f.name) >= 0) return;
             return gh(contentApi('outbox/' + f.name) + '?ref=' + encodeURIComponent(cfg.branch))
               .then(function (r) {
-                chats.push({
-                  role: 'assistant', source: 'pc',
-                  content: '🖥 电脑 Claude：\n\n' + b64decodeUtf8(r.content)
-                });
+                if (pcSeen.indexOf(f.name) >= 0) return;
+                var content = '🖥 电脑 Claude：\n\n' + b64decodeUtf8(r.content);
+                if (pcHasLetter(f.name, content)) {
+                  pcSeen.push(f.name);
+                  lsSet('iv.pcSeen', pcSeen.slice(-300));
+                  return;
+                }
+                chats.push({ role: 'assistant', source: 'pc', pcId: f.name, content: content });
                 pcSeen.push(f.name);
+                lsSet('iv.pcSeen', pcSeen.slice(-300));
                 added++;
               }, function () {});
           });
         });
         return chain.then(function () {
-          lsSet('iv.pcSeen', pcSeen.slice(-200));
+          lsSet('iv.pcSeen', pcSeen.slice(-300));
           if (added) { saveChats(); renderChat(); setStatus('收到电脑回复 ' + added + ' 条', 'ok'); }
           return added;
         });
-      }, function () { return 0; });
+      }, function () { return 0; })
+      .then(function (n) { pcPulling = null; return n; },
+            function (e) { pcPulling = null; throw e; });
+    return pcPulling;
   }
 
   // 往对话里插一条提示（写进聊天记录，重开还在；喂模型时会过滤）
@@ -3181,6 +3228,7 @@ input:focus{border-color:var(--accent)}
   }
 
   // ---------- 启动 ----------
+  dedupePcChats();
   renderStatus();
   renderVoices();
   renderChat();
