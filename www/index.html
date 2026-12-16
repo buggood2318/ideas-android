@@ -3028,6 +3028,8 @@ input:focus{border-color:var(--accent)}
   function updateProjTask(taskId, status, reply, error) {
     Object.keys(projChats).forEach(function (key) {
       var rows = projChats[key] || [];
+      // 只更新包含这个 taskId 的对话，防止回复串到别的项目（2026-12-16 修）
+      if (!rows.some(function (m) { return m.taskId === taskId; })) return;
       var changed = false;
       for (var i = 0; i < rows.length; i++) {
         var m = rows[i];
